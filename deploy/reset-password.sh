@@ -39,24 +39,10 @@ fi
 EMAIL="$1"
 PASSWORD="$2"
 
-# 读 compose 解析出的项目名与网络，保证连的是同一套 compose
-PROJECT="$("${COMPOSE[@]}" config --format json 2>/dev/null | node -e "
-let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{
-  try{ console.log(JSON.parse(s).name || 'sparrow') }catch{ console.log('sparrow') }
-})")"
-
-# 从 .env 读数据库凭据（compose 的变量插值规则：未设置则报错）
-set -a
-# shellcheck disable=SC1091
-. ./.env
-set +a
-
-: "${POSTGRES_PASSWORD:?deploy/.env 里缺少 POSTGRES_PASSWORD}"
-DB_URL="postgresql://${POSTGRES_USER:-sparrow}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-sparrow}"
-
 log "重置 $EMAIL 的密码"
-"${DOCKER[@]}" run --rm \
-  --network "${PROJECT}_default" \
-  -e DATABASE_URL="$DB_URL" \
-  --entrypoint node sparrow-migrate:latest \
-  scripts/reset-password.mjs "$EMAIL" "$PASSWORD"
+# 用 `compose run` 而不是 `docker run`：
+#   - compose 会按 migrate 服务定义注入 DATABASE_URL（含 .env 里的数据库密码）
+#   - 自动拉起依赖的 postgres，不用宿主读 .env
+#   - 不依赖宿主机 node，也不硬编码镜像名/网络名
+#     （旧实现用宿主机 node 解析项目名，服务器上只装了 Docker，必然 command not found）
+"${COMPOSE[@]}" run --rm --entrypoint node migrate scripts/reset-password.mjs "$EMAIL" "$PASSWORD"
