@@ -8,7 +8,8 @@ export interface AdminNode {
   groupName: string
   groupRegion: string
   protocol: 'vless' | 'vmess' | 'trojan' | 'shadowsocks' | 'hysteria2' | 'tuic'
-  host: string
+  /** 对外接入地址；未注册（尚未回填 IP）时为 null */
+  host: string | null
   port: number
   serverPort: number | null
   network: 'tcp' | 'ws' | 'grpc' | 'http' | 'kcp' | 'quic'
@@ -97,7 +98,8 @@ export interface NodeInput {
   name: string
   groupId: string
   protocol: AdminNode['protocol']
-  host: string
+  /** 对外域名/IP；留空则注册时按来源 IP 自动回填 */
+  host?: string
   port: number
   network: AdminNode['network']
   tlsMode: AdminNode['tlsMode']
@@ -196,4 +198,14 @@ export function deleteCertificate(id: string) {
 /** 管理端展示用的注册命令 */
 export function buildRegisterCommand(panelUrl: string, token: string) {
   return `sparrow-agent register --url ${panelUrl} --token ${token}`
+}
+
+/**
+ * 一键安装 + 注册命令（面板托管的 install.sh）。
+ *
+ * install.sh 会装二进制、写配置（0600）并执行 register，
+ * 所以它只需要面板地址和一次性令牌，不需要先手动装 sparrow-agent。
+ */
+export function buildInstallCommand(panelUrl: string, token: string) {
+  return `curl -fsSL ${panelUrl}/agent/install.sh | sudo sh -s -- --url ${panelUrl} --token ${token}`
 }

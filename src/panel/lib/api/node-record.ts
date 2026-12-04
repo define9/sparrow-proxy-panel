@@ -11,7 +11,8 @@ export interface AdminNodeRecord {
   groupName: string
   groupRegion: string
   protocol: NodeRow['protocol']
-  host: string
+  /** 对外接入地址；未注册（尚未回填 IP）时为 null */
+  host: string | null
   port: number
   serverPort: number | null
   network: NodeRow['network']

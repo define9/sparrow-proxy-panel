@@ -2,9 +2,14 @@
 
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { CheckCircle2, Loader2, Plus } from 'lucide-react'
+import { CheckCircle2, ChevronDown, Loader2, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger
+} from '@/components/ui/collapsible'
 import {
   Dialog,
   DialogContent,
@@ -44,6 +49,9 @@ const NETWORKS: Array<AdminNode['network']> = ['tcp', 'ws', 'grpc', 'http', 'kcp
 
 const TLS_MODES: Array<AdminNode['tlsMode']> = ['none', 'tls', 'reality']
 
+/** 默认接入端口；TLS 场景下 443 是唯一合理的选择 */
+const DEFAULT_PORT = 443
+
 interface NodeCreateDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -60,11 +68,11 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
 
   const [name, setName] = useState('')
   const [host, setHost] = useState('')
-  const [port, setPort] = useState('443')
   const [groupId, setGroupId] = useState('')
   const [protocol, setProtocol] = useState<AdminNode['protocol']>('vless')
   const [network, setNetwork] = useState<AdminNode['network']>('tcp')
   const [tlsMode, setTlsMode] = useState<AdminNode['tlsMode']>('tls')
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [issued, setIssued] = useState<{ name: string; token: string } | null>(null)
 
@@ -83,11 +91,11 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
   function reset() {
     setName('')
     setHost('')
-    setPort('443')
     setGroupId('')
     setProtocol('vless')
     setNetwork('tcp')
     setTlsMode('tls')
+    setAdvancedOpen(false)
     setErrors({})
     setIssued(null)
   }
@@ -95,21 +103,17 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const next: Record<string, string> = {}
-    const portNumber = Number(port)
 
     if (!name.trim()) next.name = '请填写节点名称'
-    if (!host.trim()) next.host = '请填写接入域名或 IP'
     if (!groupId) next.groupId = '请选择节点组'
-    if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) {
-      next.port = '端口需为 1 - 65535 的整数'
-    }
     setErrors(next)
     if (Object.keys(next).length > 0) return
 
     mutation.mutate({
       name: name.trim(),
-      host: host.trim(),
-      port: portNumber,
+      // 对外域名留空 → 面板在 Agent 注册时按来源 IP 自动回填
+      ...(host.trim() ? { host: host.trim() } : {}),
+      port: DEFAULT_PORT,
       groupId,
       protocol,
       network,
@@ -166,119 +170,130 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
         ) : (
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             <FieldGroup>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field data-invalid={Boolean(errors.name)}>
-                  <FieldLabel htmlFor="node-name">节点名称</FieldLabel>
-                  <Input
-                    id="node-name"
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    placeholder="如 hk-04"
-                    aria-invalid={Boolean(errors.name)}
-                  />
-                  <FieldError errors={errors.name ? [{ message: errors.name }] : undefined} />
-                </Field>
-                <Field data-invalid={Boolean(errors.host)}>
-                  <FieldLabel htmlFor="node-host">接入域名 / IP</FieldLabel>
-                  <Input
-                    id="node-host"
-                    value={host}
-                    onChange={(event) => setHost(event.target.value)}
-                    placeholder="hk04.example.com"
-                    aria-invalid={Boolean(errors.host)}
-                  />
-                  <FieldError errors={errors.host ? [{ message: errors.host }] : undefined} />
-                </Field>
-              </div>
+              <Field data-invalid={Boolean(errors.name)}>
+                <FieldLabel htmlFor="node-name">节点名称</FieldLabel>
+                <Input
+                  id="node-name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="如 hk-04"
+                  aria-invalid={Boolean(errors.name)}
+                />
+                <FieldError errors={errors.name ? [{ message: errors.name }] : undefined} />
+              </Field>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field data-invalid={Boolean(errors.port)}>
-                  <FieldLabel htmlFor="node-port">端口</FieldLabel>
-                  <Input
-                    id="node-port"
-                    inputMode="numeric"
-                    value={port}
-                    onChange={(event) => setPort(event.target.value)}
-                    aria-invalid={Boolean(errors.port)}
-                  />
-                  <FieldError errors={errors.port ? [{ message: errors.port }] : undefined} />
-                </Field>
-                <Field data-invalid={Boolean(errors.groupId)}>
-                  <FieldLabel htmlFor="node-group">节点组</FieldLabel>
-                  <Select value={groupId} onValueChange={setGroupId}>
-                    <SelectTrigger id="node-group" className="w-full">
-                      <SelectValue placeholder="选择节点组" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {groupList.map((group) => (
-                        <SelectItem key={group.id} value={group.id}>
-                          {group.name} · {group.region}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FieldError
-                    errors={errors.groupId ? [{ message: errors.groupId }] : undefined}
-                  />
-                </Field>
-              </div>
+              <Field data-invalid={Boolean(errors.groupId)}>
+                <FieldLabel htmlFor="node-group">节点组</FieldLabel>
+                <Select value={groupId} onValueChange={setGroupId}>
+                  <SelectTrigger id="node-group" className="w-full">
+                    <SelectValue placeholder="选择节点组" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {groupList.map((group) => (
+                      <SelectItem key={group.id} value={group.id}>
+                        {group.name} · {group.region}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FieldError
+                  errors={errors.groupId ? [{ message: errors.groupId }] : undefined}
+                />
+              </Field>
 
-              <div className="grid gap-4 sm:grid-cols-3">
-                <Field>
-                  <FieldLabel htmlFor="node-protocol">协议</FieldLabel>
-                  <Select
-                    value={protocol}
-                    onValueChange={(value) => setProtocol(value as AdminNode['protocol'])}
+              <Field>
+                <FieldLabel htmlFor="node-protocol">协议</FieldLabel>
+                <Select
+                  value={protocol}
+                  onValueChange={(value) => setProtocol(value as AdminNode['protocol'])}
+                >
+                  <SelectTrigger id="node-protocol" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PROTOCOLS.map((item) => (
+                      <SelectItem key={item} value={item}>
+                        {item.toUpperCase()}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="node-host">对外域名（可选）</FieldLabel>
+                <Input
+                  id="node-host"
+                  value={host}
+                  onChange={(event) => setHost(event.target.value)}
+                  placeholder="留空则由 Agent 注册时按来源 IP 自动填充"
+                  aria-invalid={Boolean(errors.host)}
+                />
+                <FieldError errors={errors.host ? [{ message: errors.host }] : undefined} />
+              </Field>
+
+              <Collapsible
+                open={advancedOpen}
+                onOpenChange={setAdvancedOpen}
+                className="rounded-lg border px-3 py-2"
+              >
+                <CollapsibleTrigger asChild>
+                  <button
+                    type="button"
+                    className="flex w-full items-center justify-between text-sm font-medium"
                   >
-                    <SelectTrigger id="node-protocol" className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {PROTOCOLS.map((item) => (
-                        <SelectItem key={item} value={item}>
-                          {item.toUpperCase()}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="node-network">传输</FieldLabel>
-                  <Select
-                    value={network}
-                    onValueChange={(value) => setNetwork(value as AdminNode['network'])}
-                  >
-                    <SelectTrigger id="node-network" className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {NETWORKS.map((item) => (
-                        <SelectItem key={item} value={item}>
-                          {item.toUpperCase()}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="node-tls">TLS</FieldLabel>
-                  <Select
-                    value={tlsMode}
-                    onValueChange={(value) => setTlsMode(value as AdminNode['tlsMode'])}
-                  >
-                    <SelectTrigger id="node-tls" className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {TLS_MODES.map((item) => (
-                        <SelectItem key={item} value={item}>
-                          {item === 'none' ? '无' : item.toUpperCase()}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-              </div>
+                    <span>高级设置</span>
+                    <ChevronDown
+                      className={`size-4 text-muted-foreground transition-transform ${
+                        advancedOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                </CollapsibleTrigger>
+                <CollapsibleContent className="flex flex-col gap-4 pt-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel htmlFor="node-network">传输</FieldLabel>
+                      <Select
+                        value={network}
+                        onValueChange={(value) => setNetwork(value as AdminNode['network'])}
+                      >
+                        <SelectTrigger id="node-network" className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {NETWORKS.map((item) => (
+                            <SelectItem key={item} value={item}>
+                              {item.toUpperCase()}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="node-tls">TLS</FieldLabel>
+                      <Select
+                        value={tlsMode}
+                        onValueChange={(value) => setTlsMode(value as AdminNode['tlsMode'])}
+                      >
+                        <SelectTrigger id="node-tls" className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {TLS_MODES.map((item) => (
+                            <SelectItem key={item} value={item}>
+                              {item === 'none' ? '无' : item.toUpperCase()}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    接入端口固定为 {DEFAULT_PORT}。
+                  </p>
+                </CollapsibleContent>
+              </Collapsible>
             </FieldGroup>
 
             <DialogFooter>

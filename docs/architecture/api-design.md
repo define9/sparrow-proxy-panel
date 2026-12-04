@@ -57,7 +57,7 @@
 | `ORDER_*` | 订单 | `ORDER_NOT_FOUND` `ORDER_ALREADY_PAID` `ORDER_EXPIRED` |
 | `PAY_*` | 支付 | `PAY_SIGN_INVALID` `PAY_GATEWAY_UNAVAILABLE` `PAY_AMOUNT_MISMATCH` |
 | `SUB_*` | 订阅 | `SUB_NOT_FOUND` `SUB_EXPIRED` `SUB_OVERUSED` `SUB_DEVICE_LIMIT` |
-| `NODE_*` | 节点 | `NODE_NOT_FOUND` `NODE_DUPLICATED` `NODE_CERT_EXPIRED` |
+| `NODE_*` | 节点 | `NODE_NOT_FOUND` `NODE_DUPLICATED` `NODE_ALREADY_REGISTERED` `NODE_CERT_EXPIRED` |
 | `AGENT_*` | 节点通信 | `AGENT_SIGN_INVALID` `AGENT_TIMESTAMP_SKEW` `AGENT_VERSION_TOO_OLD` |
 | `PLUGIN_*` | 插件 | `PLUGIN_NOT_INSTALLED` `PLUGIN_PERMISSION_DENIED` `PLUGIN_HOOK_FAILED` `PLUGIN_REPO_FORBIDDEN` `PLUGIN_MANIFEST_INVALID` `PLUGIN_VERSION_INCOMPATIBLE` `PLUGIN_INSTALL_FAILED` |
 | `RATE_*` | 限流 | `RATE_LIMITED` |
@@ -334,6 +334,14 @@ Base：`/api/v1/agent`，全部需要 HMAC 签名。
   "configPollInterval": 300
 }
 ```
+
+注册是**幂等拒绝**语义：节点一旦注册成功（`agent_secret_hash` 非空），再次携带同一令牌
+注册会返回 `409 NODE_ALREADY_REGISTERED`，不会覆写密钥。令牌 24 小时内可重复使用，
+而该路由无登录态，因此必须靠这一层保护避免令牌泄露后被他人抢先注册顶替节点。
+
+若节点创建时「对外域名」留空，`host` 为 NULL，面板会用本次注册请求的来源 IP
+（`x-forwarded-for` / `x-real-ip`，由反向代理写入）自动回填；来源 IP 属于私网/保留段时
+保持 NULL，节点显示为「待接入」，且不会出现在订阅里（没有可用接入地址）。
 
 ### 6.2 心跳
 

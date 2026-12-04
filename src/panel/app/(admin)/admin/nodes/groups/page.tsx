@@ -139,7 +139,7 @@ export default function AdminNodeGroupsPage() {
       header: '地址',
       cell: ({ row }) => (
         <span className="font-mono text-xs tabular-nums">
-          {row.original.host}:{row.original.port}
+          {row.original.host ? `${row.original.host}:${row.original.port}` : '待接入'}
         </span>
       )
     },

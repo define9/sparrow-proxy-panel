@@ -47,7 +47,8 @@ export const nodes = pgTable(
       .notNull()
       .references(() => nodeGroups.id, { onDelete: 'restrict' }),
     protocol: nodeProtocolEnum('protocol').notNull(),
-    host: text('host').notNull(),
+    /** 对外接入地址；留空时由 Agent 注册时按来源 IP 自动回填 */
+    host: text('host'),
     port: integer('port').notNull(),
     serverPort: integer('server_port'),
     network: nodeNetworkEnum('network').notNull().default('tcp'),

@@ -96,7 +96,8 @@ export const nodeInputSchema = z.object({
   name: z.string().min(1, '请填写节点名称'),
   groupId: z.string().uuid('请选择节点组'),
   protocol: z.enum(['vless', 'vmess', 'trojan', 'shadowsocks', 'hysteria2', 'tuic']),
-  host: z.string().min(1, '请填写域名或 IP'),
+  /** 对外接入域名/IP；留空则由 Agent 注册时按来源 IP 自动回填 */
+  host: z.string().trim().min(1, '请填写域名或 IP').optional(),
   port: z.coerce.number().int().min(1).max(65535),
   network: z.enum(['tcp', 'ws', 'grpc', 'http', 'kcp', 'quic']).default('tcp'),
   tlsMode: z.enum(['none', 'tls', 'reality']).default('tls'),

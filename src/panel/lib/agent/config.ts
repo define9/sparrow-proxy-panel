@@ -73,6 +73,11 @@ export async function buildNodeConfig(node: AgentNode) {
     loadNodeCertificates(node)
   ])
 
+  // host 可能是 null（节点创建时留空、Agent 还没注册回填 IP）。
+  // 这时候内核配置里不能出现 null 的 server_name / host。
+  const host = node.host ?? ''
+  const serverName = node.sni ?? host
+
   const inbound: Record<string, unknown> = {
     type: node.protocol,
     tag: `in-${node.name}`,
@@ -85,7 +90,7 @@ export async function buildNodeConfig(node: AgentNode) {
             type: node.network,
             path: node.network === 'grpc' ? undefined : node.path ?? undefined,
             service_name: node.network === 'grpc' ? node.path ?? undefined : undefined,
-            host: node.network === 'http' ? (node.hostHeader ?? node.host) : undefined
+            host: node.network === 'http' ? (node.hostHeader ?? host) : undefined
           },
     users: rulesUsers.map((user) => ({
       name: user.email,
@@ -97,10 +102,10 @@ export async function buildNodeConfig(node: AgentNode) {
   if (node.tlsMode === 'reality') {
     inbound.tls = {
       enabled: true,
-      server_name: node.sni ?? node.host,
+      server_name: serverName,
       reality: {
         enabled: true,
-        handshake: { server: node.sni ?? node.host, server_port: 443 },
+        handshake: { server: serverName, server_port: 443 },
         private_key: '',
         short_id: node.realityShortId ?? ''
       }
@@ -108,7 +113,7 @@ export async function buildNodeConfig(node: AgentNode) {
   } else if (node.tlsMode === 'tls') {
     inbound.tls = {
       enabled: true,
-      server_name: node.sni ?? node.host,
+      server_name: serverName,
       alpn: node.alpn.length > 0 ? node.alpn : ['h2', 'http/1.1'],
       certificate_path: certificates[0] ? `/etc/sparrow/certs/${node.certificateId}.pem` : undefined,
       key_path: certificates[0] ? `/etc/sparrow/certs/${node.certificateId}.key` : undefined

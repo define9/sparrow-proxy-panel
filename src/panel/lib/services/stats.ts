@@ -135,7 +135,7 @@ export async function getNodeTraffic(days: number): Promise<NodeTrafficPoint[]> 
   return (rows as Array<Record<string, unknown>>).map((row) => ({
     nodeId: String(row.node_id),
     name: String(row.name),
-    host: String(row.host),
+    host: row.host ? String(row.host) : '',
     status: String(row.status),
     users: toInt(row.users),
     upload: toBytes(row.upload),

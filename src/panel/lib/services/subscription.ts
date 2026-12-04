@@ -1,5 +1,5 @@
 import 'server-only'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { nodes, plans, planNodeGroups, subscriptionNodeGroups, subscriptions } from '@/lib/db/schema'
 import type { RenderNode, RenderSubscription } from '@/lib/subscription/render'
@@ -87,10 +87,14 @@ export async function listVisibleNodes(subscription: {
     groupIds = planGroups.map((row) => row.groupId)
   }
 
+  // 只返回「有对外地址」的在线节点：host 留空表示 Agent 还没注册，
+  // 尚未回填来源 IP，这种节点写进订阅也是连不通的。
+  const online = eq(nodes.status, 'online')
+  const withHost = isNotNull(nodes.host)
   const where =
     groupIds.length > 0
-      ? and(inArray(nodes.groupId, groupIds), eq(nodes.status, 'online'))
-      : eq(nodes.status, 'online')
+      ? and(inArray(nodes.groupId, groupIds), online, withHost)
+      : and(online, withHost)
 
   const rows = await db
     .select({
@@ -119,7 +123,7 @@ export async function listVisibleNodes(subscription: {
     id: row.id,
     name: row.name,
     protocol: row.protocol,
-    host: row.host,
+    host: row.host!,
     port: row.port,
     network: row.network,
     tlsMode: row.tlsMode,

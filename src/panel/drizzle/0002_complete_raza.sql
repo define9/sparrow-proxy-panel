@@ -1,0 +1,1 @@
+ALTER TABLE "nodes" ALTER COLUMN "host" DROP NOT NULL;

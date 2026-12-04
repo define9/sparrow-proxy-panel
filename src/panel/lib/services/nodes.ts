@@ -203,11 +203,13 @@ export async function createNode(
     .limit(1)
   if (!group) throw new ApiError(422, 'NODE_GROUP_NOT_FOUND', '节点组不存在', { field: 'groupId' })
 
-  const [duplicated] = await db
-    .select({ id: nodes.id })
-    .from(nodes)
-    .where(and(eq(nodes.host, input.host), eq(nodes.port, input.port)))
-    .limit(1)
+  const [duplicated] = input.host
+    ? await db
+        .select({ id: nodes.id })
+        .from(nodes)
+        .where(and(eq(nodes.host, input.host), eq(nodes.port, input.port)))
+        .limit(1)
+    : []
   if (duplicated) {
     throw new ApiError(409, 'NODE_DUPLICATED', '该地址与端口已被其他节点占用', { field: 'host' })
   }
@@ -218,7 +220,7 @@ export async function createNode(
       name: input.name,
       groupId: input.groupId,
       protocol: input.protocol,
-      host: input.host,
+      host: input.host ?? null,
       port: input.port,
       network: input.network,
       tlsMode: input.tlsMode,

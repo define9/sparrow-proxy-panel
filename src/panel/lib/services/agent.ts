@@ -1,6 +1,6 @@
 import 'server-only'
 import type { z } from 'zod'
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import {
   agentCommands,
@@ -13,6 +13,7 @@ import {
 import { ApiError } from '@/lib/api/response'
 import type { agentHeartbeatSchema, agentRegisterSchema, agentTrafficSchema } from '@/lib/api/node-schemas'
 import { MIN_AGENT_VERSION, resolveUids } from '@/lib/agent/config'
+import { normalizePublicIp } from '@/lib/agent/source-ip'
 import { generateNodeSecret, sealSecret } from '@/lib/agent/secret'
 import { getMaxSeq, rememberSeq } from '@/lib/agent/traffic'
 
@@ -52,25 +53,48 @@ export interface AgentTrafficResult {
 /**
  * 首次注册：一次性 registration token 已在 route 里校验成 nodeId，
  * nodeSecret 明文只在这里返回一次，之后库里只有加密值 + sha256。
+ *
+ * 幂等保护：已注册（agent_secret_hash 非空）的节点拒绝再次注册。
+ * 注册令牌 24 小时内可重复使用，而 register 路由是公开入口（无登录态），
+ * 一旦令牌泄露，攻击者可以抢先注册、覆写 agent_secret_hash 并拿走 nodeSecret
+ * （长期凭证）→ 相当于顶替这个节点。
+ * 这里用「条件更新」实现：只有 agent_secret_hash 仍为 NULL 才写得进去，
+ * 并发下也只有一个请求能成功。
+ *
+ * host 回填：节点创建时「对外域名」可以留空，此时用注册请求的来源 IP
+ * （x-forwarded-for / x-real-ip，由反向代理写入）自动补上对外接入地址，
+ * 免去管理员手工查公网 IP 再回填。
  */
 export async function registerNode(
   nodeId: string,
-  input: AgentRegisterInput
+  input: AgentRegisterInput,
+  sourceIp?: string
 ): Promise<AgentRegisterResult> {
   const [node] = await db.select().from(nodes).where(eq(nodes.id, nodeId)).limit(1)
   if (!node) throw new ApiError(404, 'NODE_NOT_FOUND', '节点不存在或已被删除')
 
   const nodeSecret = generateNodeSecret()
-  await db
+  const detectedHost = node.host ?? normalizePublicIp(sourceIp)
+  const updated = await db
     .update(nodes)
     .set({
       agentSecretHash: sealSecret(nodeSecret),
       agentVersion: input.agentVersion ?? node.agentVersion,
       status: 'online',
       lastSeenAt: new Date(),
+      ...(detectedHost && !node.host ? { host: detectedHost } : {}),
       updatedAt: new Date()
     })
-    .where(eq(nodes.id, nodeId))
+    .where(and(eq(nodes.id, nodeId), isNull(nodes.agentSecretHash)))
+    .returning({ id: nodes.id })
+
+  if (updated.length === 0) {
+    throw new ApiError(
+      409,
+      'NODE_ALREADY_REGISTERED',
+      '节点已注册（可能是令牌泄露被他人抢先注册）；如需重新接入，请删除节点后重建'
+    )
+  }
 
   await db.insert(agentEvents).values({
     nodeId,

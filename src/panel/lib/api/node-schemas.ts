@@ -13,7 +13,7 @@ export const nodeUpdateSchema = z.object({
   name: z.string().min(1, '请填写节点名称').optional(),
   groupId: z.string().uuid('请选择节点组').optional(),
   protocol: z.enum(['vless', 'vmess', 'trojan', 'shadowsocks', 'hysteria2', 'tuic']).optional(),
-  host: z.string().min(1, '请填写域名或 IP').optional(),
+  host: z.string().trim().min(1, '请填写域名或 IP').optional(),
   port: z.coerce.number().int().min(1).max(65535).optional(),
   network: z.enum(['tcp', 'ws', 'grpc', 'http', 'kcp', 'quic']).optional(),
   tlsMode: z.enum(['none', 'tls', 'reality']).optional(),

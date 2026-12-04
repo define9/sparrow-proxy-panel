@@ -5,7 +5,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import type { ColumnDef } from '@tanstack/react-table'
 import { ChevronLeft, ChevronRight, Globe2, Plus, Search, Server, Terminal, Wifi, WifiOff } from 'lucide-react'
 import { toast } from 'sonner'
-import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -28,8 +28,17 @@ import { NodeCreateDialog } from '@/components/admin/node/node-create-dialog'
 import { NodeDetailSheet } from '@/components/admin/node/node-detail-sheet'
 import { SegmentedControl } from '@/components/admin/node/segmented-control'
 import { queryKeys } from '@/lib/api/client'
-import { fetchNodeGroups, fetchNodes, deleteNode, type AdminNode } from '@/lib/api/nodes'
+import {
+  buildInstallCommand,
+  buildRegisterCommand,
+  deleteNode,
+  fetchNode,
+  fetchNodeGroups,
+  fetchNodes,
+  type AdminNode
+} from '@/lib/api/nodes'
 import { formatRelative } from '@/lib/format'
+import { siteOrigin } from '@/lib/site-origin'
 
 type StatusFilter = 'all' | AdminNode['status']
 
@@ -48,12 +57,6 @@ const TLS_LABEL: Record<AdminNode['tlsMode'], string> = {
 
 const PAGE_SIZE = 20
 
-/** 用当前站点地址生成示例命令，避免文档占位符被当成真值 */
-function registerTemplate() {
-  const origin = typeof window === 'undefined' ? '' : window.location.origin
-  return `sparrow-agent register --url ${origin} --token <一次性令牌>`
-}
-
 export default function AdminNodesPage() {
   const queryClient = useQueryClient()
   const [query, setQuery] = useState('')
@@ -62,6 +65,7 @@ export default function AdminNodesPage() {
   const [page, setPage] = useState(1)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
+  const [pendingNodeId, setPendingNodeId] = useState<string>('')
 
   const filters = {
     q: query.trim() || undefined,
@@ -90,6 +94,25 @@ export default function AdminNodesPage() {
   const nodeList = nodesQuery.data?.data ?? []
   const meta = nodesQuery.data?.meta
   const groupList = groupsQuery.data?.data ?? []
+
+  /** 还没接入 Agent 的节点：它们才有一次性注册令牌 */
+  const pendingNodes = useMemo(
+    () => (statsQuery.data?.data ?? []).filter((node) => !node.agentRegistered),
+    [statsQuery.data]
+  )
+
+  /** 选中节点的详情：registrationToken 只在未注册节点上存在 */
+  const pendingDetailQuery = useQuery({
+    queryKey: ['node', 'pending', pendingNodeId],
+    queryFn: () => fetchNode(pendingNodeId),
+    enabled: pendingNodeId !== ''
+  })
+
+  // 选中节点一旦注册成功，就不再展示令牌（statsQuery 刷新后它会从 pendingNodes 消失）
+  const pendingSelected = pendingNodes.some((node) => node.id === pendingNodeId)
+  const pendingToken = pendingSelected ? (pendingDetailQuery.data?.registrationToken ?? null) : null
+  const registerCommand = pendingToken ? buildRegisterCommand(siteOrigin(), pendingToken) : null
+  const installCommand = pendingToken ? buildInstallCommand(siteOrigin(), pendingToken) : null
 
   const stats = useMemo(() => {
     const all = statsQuery.data?.data ?? []
@@ -147,7 +170,7 @@ export default function AdminNodesPage() {
       header: '地址',
       cell: ({ row }) => (
         <span className="font-mono text-xs tabular-nums">
-          {row.original.host}:{row.original.port}
+          {row.original.host ? `${row.original.host}:${row.original.port}` : '待接入'}
         </span>
       )
     },
@@ -255,17 +278,68 @@ export default function AdminNodesPage() {
       <Alert className="border-info/30 bg-info/5">
         <Terminal className="text-info" data-icon="inline-start" />
         <AlertTitle>节点接入引导</AlertTitle>
-        <AlertDescription className="flex flex-col gap-1">
+        <AlertDescription className="flex flex-col gap-2">
           <span>
-            在节点服务器安装 sparrow-agent 后执行注册命令，Agent 会自动拉取配置并在 30 秒内上线。
+            选一个尚未接入 Agent 的节点，复制下面的命令到节点服务器执行；Agent 会自动拉取配置并在 30
+            秒内上线。
           </span>
-          <code className="mt-1 w-fit max-w-full overflow-x-auto rounded bg-muted px-2 py-1 font-mono text-xs">
-            {registerTemplate()}
-          </code>
+
+          {pendingNodes.length === 0 ? (
+            <span className="text-xs text-muted-foreground">
+              当前没有待接入的节点。先「新建节点」，创建后即可复制注册命令。
+            </span>
+          ) : (
+            <>
+              <Select value={pendingNodeId} onValueChange={setPendingNodeId}>
+                <SelectTrigger className="w-full sm:w-72" aria-label="选择待接入的节点">
+                  <SelectValue placeholder="选择待接入的节点" />
+                </SelectTrigger>
+                <SelectContent>
+                  {pendingNodes.map((node) => (
+                    <SelectItem key={node.id} value={node.id}>
+                      {node.name}（{node.groupName} ·{' '}
+                      {node.host ? `${node.host}:${node.port}` : '待接入'}）
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              {pendingNodeId && !pendingToken ? (
+                <span className="text-xs text-muted-foreground">
+                  {pendingDetailQuery.isPending ? '正在获取一次性令牌…' : '该节点已注册，令牌已失效。'}
+                </span>
+              ) : null}
+
+              {registerCommand ? (
+                <div className="overflow-hidden rounded-lg border bg-background/60">
+                  <div className="flex items-center justify-between border-b px-3 py-1.5">
+                    <span className="text-xs text-muted-foreground">
+                      一次性令牌，24 小时内有效；注册成功后立即失效
+                    </span>
+                    <CopyButton value={registerCommand} label="复制命令" />
+                  </div>
+                  <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed">
+                    {registerCommand}
+                  </pre>
+                </div>
+              ) : null}
+
+              {installCommand ? (
+                <div className="overflow-hidden rounded-lg border bg-background/60">
+                  <div className="flex items-center justify-between border-b px-3 py-1.5">
+                    <span className="text-xs text-muted-foreground">
+                      新服务器还没装 Agent？用面板托管的一键脚本
+                    </span>
+                    <CopyButton value={installCommand} label="复制一键安装命令" />
+                  </div>
+                  <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed">
+                    {installCommand}
+                  </pre>
+                </div>
+              ) : null}
+            </>
+          )}
         </AlertDescription>
-        <AlertAction>
-          <CopyButton value={registerTemplate()} label="复制命令" />
-        </AlertAction>
       </Alert>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

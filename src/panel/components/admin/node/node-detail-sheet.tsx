@@ -146,7 +146,8 @@ export function NodeDetailSheet({ nodeId, open, onOpenChange, onSynced }: NodeDe
                 <StateBadge status={node.status} />
               </SheetTitle>
               <SheetDescription>
-                {node.groupName} · {node.protocol.toUpperCase()} · {node.host}:{node.port}
+                {node.groupName} · {node.protocol.toUpperCase()} ·{' '}
+                {node.host ? `${node.host}:${node.port}` : '待接入'}
               </SheetDescription>
             </SheetHeader>
 
@@ -193,7 +194,11 @@ export function NodeDetailSheet({ nodeId, open, onOpenChange, onSynced }: NodeDe
                   <DetailItem label="传输" value={node.network.toUpperCase()} mono />
                   <DetailItem label="TLS" value={TLS_LABEL[node.tlsMode]} />
                   <DetailItem label="倍率" value={`×${node.rate}`} mono />
-                  <DetailItem label="地址" value={`${node.host}:${node.port}`} mono />
+                  <DetailItem
+                    label="地址"
+                    value={node.host ? `${node.host}:${node.port}` : '待接入'}
+                    mono
+                  />
                   <DetailItem
                     label="内核"
                     value={`${node.core} · Agent ${node.agentVersion ?? '待注册'}`}
