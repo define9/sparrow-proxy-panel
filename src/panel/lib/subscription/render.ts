@@ -16,6 +16,17 @@ import {
   type NodeTlsMode
 } from '@/lib/agent/protocol-capabilities'
 import { nodePassword, nodeUuid } from './credentials'
+import {
+  AD_GROUP,
+  AUTO_GROUP,
+  CN_GROUP,
+  HEALTH_CHECK_URL,
+  MAIN_GROUP,
+  clashRules,
+  clashServiceGroups,
+  singboxRules,
+  singboxServiceOutbounds
+} from './rules'
 
 export type SubscriptionFormat = 'clash' | 'v2ray' | 'singbox'
 
@@ -184,7 +195,7 @@ function clashProxy(subscription: RenderSubscription, node: RenderNode): string[
 }
 
 /** Clash 的固定分组名；规则行与 proxy-groups 必须用同一个。 */
-const CLASH_GROUP = '节点选择'
+const CLASH_GROUP = MAIN_GROUP
 
 function renderClash(subscription: RenderSubscription, nodes: RenderNode[]): string {
   const names = nodes.map(displayName)
@@ -208,10 +219,30 @@ function renderClash(subscription: RenderSubscription, nodes: RenderNode[]): str
   lines.push('proxy-groups:')
   lines.push(`  - name: ${yamlString(CLASH_GROUP)}`)
   lines.push('    type: select')
-  lines.push(`    proxies: [${[...names, 'DIRECT'].map(yamlString).join(', ')}]`)
+  lines.push(`    proxies: [${[AUTO_GROUP, ...names, 'DIRECT'].map(yamlString).join(', ')}]`)
+
+  lines.push(`  - name: ${yamlString(AUTO_GROUP)}`)
+  lines.push('    type: url-test')
+  lines.push(`    url: ${yamlString(HEALTH_CHECK_URL)}`)
+  lines.push('    interval: 300')
+  lines.push('    tolerance: 50')
+  // url-test 至少得有一个成员，空订阅时退回 DIRECT，否则内核拒绝加载分组
+  lines.push(`    proxies: [${(names.length ? names : ['DIRECT']).map(yamlString).join(', ')}]`)
+
+  for (const group of clashServiceGroups()) lines.push(group)
+
+  lines.push(`  - name: ${yamlString(CN_GROUP)}`)
+  lines.push('    type: select')
+  lines.push(`    proxies: [${['DIRECT', CLASH_GROUP, AUTO_GROUP].map(yamlString).join(', ')}]`)
+
+  lines.push(`  - name: ${yamlString(AD_GROUP)}`)
+  lines.push('    type: select')
+  lines.push('    proxies: ["REJECT", "DIRECT"]')
+
   lines.push('rules:')
   // 规则是一整行逗号分隔的普通标量，写成 MATCH,"节点选择" 会让引号成为策略名的一部分，
   // Clash 内核会报 proxy ["节点选择"] not found。
+  lines.push(...clashRules())
   lines.push(`  - MATCH,${CLASH_GROUP}`)
 
   return `${lines.join('\n')}\n`
@@ -479,7 +510,9 @@ function renderSingbox(subscription: RenderSubscription, nodes: RenderNode[]): s
   const config = {
     log: { level: 'info', timestamp: true },
     dns: {
-      servers: [{ tag: 'dns-remote', address: 'https://1.1.1.1/dns-query' }]
+      // sing-box 1.12 起旧的 {tag, address} 写法已移除，必须用带 type 的新格式
+      servers: [{ type: 'https', tag: 'dns-remote', server: '1.1.1.1' }],
+      final: 'dns-remote'
     },
     inbounds: [
       {
@@ -490,11 +523,30 @@ function renderSingbox(subscription: RenderSubscription, nodes: RenderNode[]): s
       }
     ],
     outbounds: [
-      { type: 'selector', tag: '节点选择', outbounds: [...tags, 'direct'], default: tags[0] ?? 'direct' },
+      {
+        type: 'selector',
+        tag: MAIN_GROUP,
+        outbounds: [AUTO_GROUP, ...tags, 'direct'],
+        default: AUTO_GROUP
+      },
+      {
+        // url-test 至少要有一个成员，空订阅时退回 direct
+        type: 'urltest',
+        tag: AUTO_GROUP,
+        outbounds: tags.length ? tags : ['direct'],
+        url: HEALTH_CHECK_URL,
+        interval: '5m',
+        tolerance: 50
+      },
+      ...singboxServiceOutbounds(),
       ...outbounds,
       { type: 'direct', tag: 'direct' }
     ],
-    route: { final: '节点选择', auto_detect_interface: true }
+    route: {
+      rules: singboxRules(),
+      final: MAIN_GROUP,
+      auto_detect_interface: true
+    }
   }
 
   return `${JSON.stringify(config, null, 2)}\n`

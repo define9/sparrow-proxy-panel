@@ -37,7 +37,7 @@ describe('clash 渲染', () => {
   it('分组里的成员都来自 proxies', () => {
     const text = render(subscription, [node], 'clash')
     expect(text).toContain('- name: "韩国-01"')
-    expect(text).toContain('proxies: ["韩国-01", "DIRECT"]')
+    expect(text).toContain('proxies: ["自动选择", "韩国-01", "DIRECT"]')
   })
 
   it('没有可用节点时给出空 proxies 与仍合法的规则', () => {
@@ -159,6 +159,82 @@ describe('clash 侧同样收口', () => {
     expect(clashProxyOf(baseNode({ tlsMode: 'tls', certificateId: 'cert-1' }))).not.toContain(
       'skip-cert-verify'
     )
+  })
+})
+
+describe('订阅规则模板', () => {
+  it('clash 生成自动测速、广告拦截与各服务分组', () => {
+    const text = render(subscription, [node], 'clash')
+    expect(text).toContain('  - name: "自动选择"\n    type: url-test')
+    expect(text).toContain('proxies: ["REJECT", "DIRECT"]')
+    for (const name of ['AI 服务', '流媒体', '电报', '哔哩哔哩', '苹果服务', '微软服务', '国内直连']) {
+      expect(text).toContain(`  - name: "${name}"`)
+    }
+  })
+
+  it('clash 的分组规则只引用存在的分组', () => {
+    const lines = render(subscription, [node], 'clash').split('\n')
+    const groupStart = lines.indexOf('proxy-groups:')
+    const rulesStart = lines.indexOf('rules:')
+    const groups = lines
+      .slice(groupStart, rulesStart)
+      .filter((line) => line.startsWith('  - name: '))
+      .map((line) => line.replace(/^ {2}- name: "(.*)"$/, '$1'))
+    const rules = lines.slice(rulesStart + 1).filter((line) => line.startsWith('  - '))
+    for (const rule of rules) {
+      const parts = rule.trim().replace(/^-\s+/, '').split(',')
+      const target = parts[0] === 'MATCH' ? parts[1] : parts[2]
+      // DIRECT / REJECT 是内核内置策略，不需要在 proxy-groups 里定义
+      if (target === 'DIRECT' || target === 'REJECT') continue
+      expect(groups).toContain(target)
+    }
+    expect(rules.length).toBeGreaterThan(20)
+  })
+
+  it('常见服务有对应规则', () => {
+    const text = render(subscription, [node], 'clash')
+    expect(text).toContain('  - DOMAIN-SUFFIX,chatgpt.com,AI 服务')
+    expect(text).toContain('  - DOMAIN-SUFFIX,youtube.com,流媒体')
+    expect(text).toContain('  - DOMAIN-SUFFIX,telegram.org,电报')
+    expect(text).toContain('  - DOMAIN-SUFFIX,bilibili.com,哔哩哔哩')
+    expect(text).toContain('  - GEOIP,CN,国内直连,no-resolve')
+    expect(text).toContain('  - GEOSITE,category-ads-all,广告拦截')
+  })
+
+  it('哔哩哔哩等默认直连的分组把 DIRECT 放在首位', () => {
+    const text = render(subscription, [node], 'clash')
+    expect(text).toContain('    proxies: ["DIRECT", "节点选择", "自动选择"]')
+  })
+
+  it('sing-box 生成 selector / urltest 与分流规则', () => {
+    const config = JSON.parse(render(subscription, [node], 'singbox')) as {
+      outbounds: Array<Record<string, unknown>>
+      route: { rules: Array<Record<string, unknown>>; final: string }
+    }
+    const tags = config.outbounds.map((item) => item.tag)
+    expect(tags).toContain('自动选择')
+    expect(tags).toContain('AI 服务')
+    expect(config.outbounds.find((item) => item.tag === '自动选择')?.type).toBe('urltest')
+    expect(config.route.final).toBe('节点选择')
+    expect(config.route.rules[0]).toMatchObject({ ip_is_private: true, outbound: 'direct' })
+
+    const ai = config.route.rules.find((rule) => rule.outbound === 'AI 服务')!
+    expect(ai.domain_suffix).toContain('chatgpt.com')
+    const telegram = config.route.rules.find((rule) => rule.outbound === '电报')!
+    expect(telegram.ip_cidr).toContain('149.154.160.0/20')
+
+    // 规则里引用的出站必须在 outbounds 里存在，否则内核拒绝启动
+    for (const rule of config.route.rules) {
+      if (rule.outbound === 'direct') continue
+      expect(tags).toContain(rule.outbound)
+    }
+  })
+
+  it('sing-box 空订阅时 urltest 只有 direct，仍能成配置', () => {
+    const config = JSON.parse(render(subscription, [], 'singbox')) as {
+      outbounds: Array<Record<string, unknown>>
+    }
+    expect(config.outbounds.find((item) => item.tag === '自动选择')?.outbounds).toEqual(['direct'])
   })
 })
 
