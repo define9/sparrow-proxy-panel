@@ -27,14 +27,16 @@ import {
   SelectTrigger,
   SelectValue
 } from '@/components/ui/select'
-import { CopyButton } from '@/components/common/copy-button'
+import { CommandCopyRow } from '@/components/admin/node/command-copy-row'
 import {
+  buildInstallCommand,
   buildRegisterCommand,
   createNode,
   fetchNodeGroups,
   type AdminNode,
   type NodeInput
 } from '@/lib/api/nodes'
+import { siteOrigin } from '@/lib/site-origin'
 
 const PROTOCOLS: Array<AdminNode['protocol']> = [
   'vless',
@@ -123,12 +125,10 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
     })
   }
 
-  const registerCommand = issued
-    ? buildRegisterCommand(
-        typeof window === 'undefined' ? 'https://panel.example.com' : window.location.origin,
-        issued.token
-      )
-    : ''
+  // 一次性令牌只下发一次，命令太长也不适合在弹窗里铺开 → 只给复制按钮
+  const panelOrigin = siteOrigin()
+  const registerCommand = issued ? buildRegisterCommand(panelOrigin, issued.token) : ''
+  const installCommand = issued ? buildInstallCommand(panelOrigin, issued.token) : ''
 
   return (
     <Dialog
@@ -143,8 +143,8 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
           <DialogTitle>{issued ? '节点已创建' : '新建节点'}</DialogTitle>
           <DialogDescription>
             {issued
-              ? '在节点服务器上执行下面的注册命令，Agent 会自动拉取配置并在 30 秒内上线。'
-              : '创建后生成一次性注册令牌，在节点上执行 sparrow-agent register 即可接入。'}
+              ? '复制下面的命令到节点服务器执行，Agent 会自动拉取配置并在 30 秒内上线。'
+              : '创建后生成一次性注册令牌，在节点上执行接入命令即可。'}
           </DialogDescription>
         </DialogHeader>
 
@@ -154,15 +154,18 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
               <CheckCircle2 className="size-4 text-success" data-icon="inline-start" />
               <span className="font-mono font-medium">{issued.name}</span>
             </div>
-            <div className="overflow-hidden rounded-lg border bg-muted/40">
-              <div className="flex items-center justify-between border-b px-3 py-1.5">
-                <span className="text-xs text-muted-foreground">一次性令牌，24 小时内有效</span>
-                <CopyButton value={registerCommand} label="复制命令" />
-              </div>
-              <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed">
-                {registerCommand}
-              </pre>
-            </div>
+            <CommandCopyRow
+              title="一键安装并接入"
+              description="新服务器用这条：装好 Agent 并自动完成注册"
+              value={installCommand}
+              copyLabel="复制"
+            />
+            <CommandCopyRow
+              title="仅注册（已装好 Agent）"
+              description="节点上已有 sparrow-agent 时用这条"
+              value={registerCommand}
+              copyLabel="复制"
+            />
             <p className="text-xs text-muted-foreground">
               令牌只在创建后 24 小时内有效；节点注册成功后密钥只下发一次，请妥善保存。
             </p>

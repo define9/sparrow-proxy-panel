@@ -6,7 +6,6 @@ import {
   CircleX,
   Clock,
   Cpu,
-  KeyRound,
   Network,
   RefreshCw,
   ShieldCheck,
@@ -25,8 +24,8 @@ import {
   SheetHeader,
   SheetTitle
 } from '@/components/ui/sheet'
-import { CopyButton } from '@/components/common/copy-button'
 import { StateBadge } from '@/components/common/state-badge'
+import { CommandCopyRow } from '@/components/admin/node/command-copy-row'
 import { formatDate, formatRelative } from '@/lib/format'
 import {
   buildRegisterCommand,
@@ -303,21 +302,14 @@ export function NodeDetailSheet({ nodeId, open, onOpenChange, onSynced }: NodeDe
                   生成注册命令
                 </h3>
                 {registerCommand ? (
-                  <div className="overflow-hidden rounded-lg border bg-muted/40">
-                    <div className="flex items-center justify-between border-b px-3 py-1.5">
-                      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <KeyRound data-icon="inline-start" className="size-3.5" />
-                        一次性令牌，24 小时内有效
-                      </span>
-                      <CopyButton value={registerCommand} label="复制命令" />
-                    </div>
-                    <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed">
-                      {registerCommand}
-                    </pre>
-                  </div>
+                  <CommandCopyRow
+                    title="仅注册（已装好 Agent）"
+                    description="一次性令牌，24 小时内有效；注册成功后立即失效"
+                    value={registerCommand}
+                  />
                 ) : (
                   <p className="text-sm text-muted-foreground">
-                    Agent 已接入，密钥只下发过一次；如需重新注册请轮换节点密钥。
+                    Agent 已接入，密钥只下发过一次；如需重新接入，请在「节点管理」里删除该节点后重建。
                   </p>
                 )}
               </section>

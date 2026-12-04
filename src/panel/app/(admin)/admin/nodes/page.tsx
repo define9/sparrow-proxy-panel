@@ -18,18 +18,17 @@ import {
   SelectValue
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { CopyButton } from '@/components/common/copy-button'
 import { DataTable } from '@/components/common/data-table'
 import { PageHeader } from '@/components/common/page-header'
 import { StatCard } from '@/components/common/stat-card'
 import { StateBadge } from '@/components/common/state-badge'
+import { CommandCopyRow } from '@/components/admin/node/command-copy-row'
 import { NodeActions } from '@/components/admin/node/node-actions'
 import { NodeCreateDialog } from '@/components/admin/node/node-create-dialog'
 import { NodeDetailSheet } from '@/components/admin/node/node-detail-sheet'
 import { SegmentedControl } from '@/components/admin/node/segmented-control'
 import { queryKeys } from '@/lib/api/client'
 import {
-  buildInstallCommand,
   buildRegisterCommand,
   deleteNode,
   fetchNode,
@@ -112,7 +111,6 @@ export default function AdminNodesPage() {
   const pendingSelected = pendingNodes.some((node) => node.id === pendingNodeId)
   const pendingToken = pendingSelected ? (pendingDetailQuery.data?.registrationToken ?? null) : null
   const registerCommand = pendingToken ? buildRegisterCommand(siteOrigin(), pendingToken) : null
-  const installCommand = pendingToken ? buildInstallCommand(siteOrigin(), pendingToken) : null
 
   const stats = useMemo(() => {
     const all = statsQuery.data?.data ?? []
@@ -280,13 +278,13 @@ export default function AdminNodesPage() {
         <AlertTitle>节点接入引导</AlertTitle>
         <AlertDescription className="flex flex-col gap-2">
           <span>
-            选一个尚未接入 Agent 的节点，复制下面的命令到节点服务器执行；Agent 会自动拉取配置并在 30
+            选一个尚未接入 Agent 的节点，复制命令到节点服务器执行；Agent 会自动拉取配置并在 30
             秒内上线。
           </span>
 
           {pendingNodes.length === 0 ? (
             <span className="text-xs text-muted-foreground">
-              当前没有待接入的节点。先「新建节点」，创建后即可复制注册命令。
+              当前没有待接入的节点。先「新建节点」，创建后即可复制接入命令。
             </span>
           ) : (
             <>
@@ -311,31 +309,11 @@ export default function AdminNodesPage() {
               ) : null}
 
               {registerCommand ? (
-                <div className="overflow-hidden rounded-lg border bg-background/60">
-                  <div className="flex items-center justify-between border-b px-3 py-1.5">
-                    <span className="text-xs text-muted-foreground">
-                      一次性令牌，24 小时内有效；注册成功后立即失效
-                    </span>
-                    <CopyButton value={registerCommand} label="复制命令" />
-                  </div>
-                  <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed">
-                    {registerCommand}
-                  </pre>
-                </div>
-              ) : null}
-
-              {installCommand ? (
-                <div className="overflow-hidden rounded-lg border bg-background/60">
-                  <div className="flex items-center justify-between border-b px-3 py-1.5">
-                    <span className="text-xs text-muted-foreground">
-                      新服务器还没装 Agent？用面板托管的一键脚本
-                    </span>
-                    <CopyButton value={installCommand} label="复制一键安装命令" />
-                  </div>
-                  <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed">
-                    {installCommand}
-                  </pre>
-                </div>
+                <CommandCopyRow
+                  title="仅注册（已装好 Agent）"
+                  description="节点上已有 sparrow-agent 时用这条；新服务器请回「新建节点」复制一键安装命令"
+                  value={registerCommand}
+                />
               ) : null}
             </>
           )}
