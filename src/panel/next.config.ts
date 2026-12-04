@@ -8,7 +8,11 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   // monorepo：让 standalone 产物把 workspace 依赖一起带上
   outputFileTracingRoot: path.resolve(process.cwd(), '../..'),
-  transpilePackages: ['@sparrow/contracts']
+  transpilePackages: ['@sparrow/contracts'],
+  experimental: {
+    // 记录本次是为修安全公告做的升级，便于后续审计
+    agentUpgrade: 'security'
+  }
 }
 
 export default withNextIntl(nextConfig)
