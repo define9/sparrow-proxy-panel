@@ -358,6 +358,7 @@ Base：`/api/v1/agent`，全部需要 HMAC 签名。
   "agentVersion": "1.0.0",
   "coreVersion": "1.12.0",
   "core": "sing-box",
+  "coreError": "FATAL start inbound: listen tcp 0.0.0.0:443: bind: address already in use",
   "reportedAt": "2026-10-24T08:00:00Z"
 }
 ```
@@ -367,6 +368,13 @@ Base：`/api/v1/agent`，全部需要 HMAC 签名。
 （排除回环）的开机累计字节数。CPU 需要两次采样求差，因此进程启动后的第一次心跳
 上报 0，之后每次心跳给出上一个心跳周期内的平均占用。非 Linux 平台（本地开发机）
 这些字段恒为 0。
+
+`coreError` 只在 `status` 为 `offline` 时出现，内容是内核自己写到 stdout/stderr
+的最后 2KB（TrimSpace 后）。内核自带的 `check` 子命令只校验语法，端口被占用、
+证书无效、协议组合非法（如 tuic + REALITY）这类问题只有真正 `run` 起来才会暴露，
+而且表现为启动后几百毫秒内 FATAL 退出。Agent 因此会在启动后等 1.5 秒确认进程
+仍在，失败就把这段输出带给面板，节点详情页直接展示，管理员不用登机器看日志。
+内核正常时该字段缺省，面板落库为 NULL。
 
 响应：
 

@@ -39,6 +39,8 @@ export interface AdminNodeRecord {
   disk: number
   netRx: string
   netTx: string
+  /** 内核最近一次启动/运行失败的原始输出（端口占用、证书无效等）；正常时为 null */
+  coreError: string | null
   agentRegistered: boolean
   lastSeenAt: string | null
   createdAt: string
@@ -82,6 +84,7 @@ export function toAdminNode(
     disk: heartbeat ? Number(heartbeat.disk) : 0,
     netRx: heartbeat?.netRx ?? '0',
     netTx: heartbeat?.netTx ?? '0',
+    coreError: heartbeat?.coreError ?? null,
     agentRegistered: Boolean(node.agentSecretHash),
     lastSeenAt: node.lastSeenAt?.toISOString() ?? null,
     createdAt: node.createdAt.toISOString(),

@@ -1,6 +1,7 @@
 'use client'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import {
   CircleCheck,
   CircleX,
@@ -18,6 +19,7 @@ import {
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -162,6 +164,28 @@ export function NodeDetailSheet({ nodeId, open, onOpenChange, onSynced }: NodeDe
     onError: (error: Error) => toast.error(error.message)
   })
 
+  // 接入端口可改：面板常和节点同机，443 会被面板自己的 Caddy 占走。
+  // 改完 Agent 下次心跳（约 30 秒）拉新配置重启内核即生效。
+  // portEdit 为 null 表示「跟随节点当前值」，避免用 effect 同步 state。
+  const [portEdit, setPortEdit] = useState<string | null>(null)
+  const portDraft = portEdit ?? (node ? String(node.port) : '')
+
+  const portMutation = useMutation({
+    mutationFn: (port: number) => updateNode(nodeId as string, { port }),
+    onSuccess: (updated) => {
+      setPortEdit(null)
+      toast.success(`接入端口已改为 ${updated.port}，客户端需要重新拉取订阅`)
+      queryClient.invalidateQueries({ queryKey: ['node', nodeId] })
+      queryClient.invalidateQueries({ queryKey: ['nodes'] })
+    },
+    onError: (error: Error) => toast.error(error.message)
+  })
+
+  const portValue = Number(portDraft)
+  const portDirty = node ? portDraft.trim() !== '' && portValue !== node.port : false
+  const portInvalid =
+    portDraft.trim() === '' || !Number.isInteger(portValue) || portValue < 1 || portValue > 65535
+
   const registerCommand =
     node?.registrationToken && typeof window !== 'undefined'
       ? buildRegisterCommand(window.location.origin, node.registrationToken)
@@ -182,6 +206,26 @@ export function NodeDetailSheet({ nodeId, open, onOpenChange, onSynced }: NodeDe
                 {node.host ? `${node.host}:${node.port}` : '待接入'}
               </SheetDescription>
             </SheetHeader>
+
+            {node.coreError ? (
+              <div className="border-b bg-destructive/10 p-4">
+                <div className="flex items-start gap-2">
+                  <TriangleAlert
+                    data-icon="inline-start"
+                    className="mt-0.5 size-4 shrink-0 text-destructive"
+                  />
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <span className="text-sm font-medium text-destructive">内核启动失败</span>
+                    <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-xs text-destructive/90">
+                      {node.coreError}
+                    </pre>
+                    <span className="text-xs text-muted-foreground">
+                      这是内核自己的输出。端口被占用就换下面的接入端口；证书或协议组合问题改节点配置后会自动重试。
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ) : null}
 
             <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
               <section className="flex flex-col gap-3">
@@ -238,6 +282,40 @@ export function NodeDetailSheet({ nodeId, open, onOpenChange, onSynced }: NodeDe
                   <DetailItem label="配置版本" value={`v${node.configVersion}`} mono />
                   <DetailItem label="节点 ID" value={node.id} mono />
                   <DetailItem label="接入时间" value={formatDate(node.createdAt)} />
+                </div>
+
+                <div className="flex flex-col gap-2 rounded-lg border p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm">接入端口</span>
+                    <span className="font-mono text-xs text-muted-foreground">
+                      当前 {node.port}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      className="w-28 font-mono"
+                      inputMode="numeric"
+                      value={portDraft}
+                      onChange={(event) => setPortEdit(event.target.value)}
+                      placeholder="443"
+                      aria-label="接入端口"
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!portDirty || portInvalid || portMutation.isPending}
+                      onClick={() => portMutation.mutate(portValue)}
+                    >
+                      {portMutation.isPending ? (
+                        <Loader2 data-icon="inline-start" className="animate-spin" />
+                      ) : null}
+                      应用
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    面板与节点同机时 443 会被面板的 Caddy 占用，节点要换个端口。
+                    改完记得在云厂商安全组放行同一端口，并让客户端重新拉取订阅。
+                  </p>
                 </div>
               </section>
 

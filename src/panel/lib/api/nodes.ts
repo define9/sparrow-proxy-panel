@@ -36,6 +36,8 @@ export interface AdminNode {
   disk: number
   netRx: string
   netTx: string
+  /** 内核最近一次启动/运行失败的原始输出；正常时为 null */
+  coreError: string | null
   agentRegistered: boolean
   lastSeenAt: string | null
   createdAt: string

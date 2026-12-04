@@ -42,6 +42,10 @@ type HeartbeatRequest struct {
 	CoreVersion  string  `json:"coreVersion,omitempty"`
 	Core         string  `json:"core,omitempty"`
 	ReportedAt   string  `json:"reportedAt,omitempty"`
+	// CoreError 是内核最近一次失败时自己的输出（端口占用、证书无效等）。
+	// 内核 check 只查语法，这类问题只有 run 起来才暴露；不带这段输出，
+	// 面板只能显示「离线」，管理员无从判断该改端口还是换证书。
+	CoreError string `json:"coreError,omitempty"`
 }
 
 type HeartbeatResponse struct {

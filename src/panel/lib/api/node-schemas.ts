@@ -89,6 +89,9 @@ export const agentHeartbeatSchema = z.object({
   agentVersion: z.string().max(32).optional(),
   coreVersion: z.string().max(32).optional(),
   core: z.string().max(32).optional(),
+  // 内核没起来时 Agent 把它自己的输出带上：端口被占用、证书无效、协议组合非法
+  // 这些只有 run 才会暴露（check 只查语法），面板要靠它告诉管理员该改什么。
+  coreError: z.string().max(4000).optional(),
   reportedAt: z.string().optional()
 })
 

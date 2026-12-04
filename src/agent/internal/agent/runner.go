@@ -439,6 +439,9 @@ func (r *Runner) heartbeatTick(ctx context.Context) error {
 	}
 	if !r.kernel.Alive(ctx) {
 		req.Status = "offline"
+		// 内核没起来时把它的输出带上：端口占用 / 证书无效 / 协议组合非法
+		// 只有 run 才会暴露，面板拿到才能告诉管理员该改什么。
+		req.CoreError = core.LastError(r.kernel)
 	}
 
 	resp, err := r.client.Heartbeat(ctx, req)
@@ -470,7 +473,10 @@ func (r *Runner) pullConfig(ctx context.Context) error {
 	}
 
 	if err := r.applyConfig(ctx, resp); err != nil {
-		r.log.Error("应用配置失败，保留旧配置", "err", err, "version", resp.Version)
+		// 校验失败会回滚到上一份配置；启动失败（端口占用、证书无效）不回滚——
+		// 这类问题只有面板改配置才能好，留着新配置等下一次重试即可。
+		// 两种情况都通过心跳的 coreError 告诉面板，别在这里重复刷屏。
+		r.log.Error("应用配置失败", "err", err, "version", resp.Version)
 		return err
 	}
 

@@ -105,6 +105,8 @@ export const nodeHeartbeats = pgTable('node_heartbeats', {
   onlineUsers: integer('online_users').notNull().default(0),
   agentVersion: text('agent_version'),
   coreVersion: text('core_version'),
+  /** 内核最近一次启动/运行失败时自己的输出（端口占用、证书无效等）；内核正常时为空 */
+  coreError: text('core_error'),
   reportedAt: timestamp('reported_at', { withTimezone: true }).notNull().defaultNow()
 })
 

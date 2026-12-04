@@ -53,7 +53,7 @@ const PROTOCOLS: Array<AdminNode['protocol']> = [
   'tuic'
 ]
 
-/** 默认接入端口；TLS 场景下 443 是唯一合理的选择 */
+/** 默认接入端口 */
 const DEFAULT_PORT = 443
 
 /** 协议说明：提示哪些组合内核不支持，避免建完节点起不来 */
@@ -86,6 +86,7 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
   const [protocol, setProtocol] = useState<AdminNode['protocol']>('vless')
   const [network, setNetwork] = useState<AdminNode['network']>('tcp')
   const [tlsMode, setTlsMode] = useState<AdminNode['tlsMode']>('tls')
+  const [port, setPort] = useState(String(DEFAULT_PORT))
   const [realityServer, setRealityServer] = useState('')
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -121,6 +122,7 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
     setProtocol('vless')
     setNetwork('tcp')
     setTlsMode('tls')
+    setPort(String(DEFAULT_PORT))
     setRealityServer('')
     setAdvancedOpen(false)
     setErrors({})
@@ -133,6 +135,15 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
 
     if (!name.trim()) next.name = '请填写节点名称'
     if (!groupId) next.groupId = '请选择节点组'
+    const portNumber = Number(port)
+    if (
+      port.trim() === '' ||
+      !Number.isInteger(portNumber) ||
+      portNumber < 1 ||
+      portNumber > 65535
+    ) {
+      next.port = '端口需为 1-65535 的整数'
+    }
     setErrors(next)
     if (Object.keys(next).length > 0) return
 
@@ -140,7 +151,7 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
       name: name.trim(),
       // 对外域名留空 → 面板在 Agent 注册时按来源 IP 自动回填
       ...(host.trim() ? { host: host.trim() } : {}),
-      port: DEFAULT_PORT,
+      port: portNumber,
       groupId,
       protocol,
       network,
@@ -265,6 +276,24 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
                 <FieldError errors={errors.host ? [{ message: errors.host }] : undefined} />
               </Field>
 
+              <Field>
+                <FieldLabel htmlFor="node-port">接入端口</FieldLabel>
+                <Input
+                  id="node-port"
+                  className="font-mono"
+                  inputMode="numeric"
+                  value={port}
+                  onChange={(event) => setPort(event.target.value)}
+                  placeholder={String(DEFAULT_PORT)}
+                  aria-invalid={Boolean(errors.port)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  默认 443。面板与节点同机时 443 会被面板的 Caddy 占用，需要换一个端口（如
+                  8443），并记得在云厂商安全组放行。
+                </p>
+                <FieldError errors={errors.port ? [{ message: errors.port }] : undefined} />
+              </Field>
+
               <Collapsible
                 open={advancedOpen}
                 onOpenChange={setAdvancedOpen}
@@ -345,7 +374,7 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
                     </p>
                   ) : null}
                   <p className="text-xs text-muted-foreground">
-                    接入端口固定为 {DEFAULT_PORT}。
+                    传输层与 TLS 由协议决定，非法组合会被自动收敛。
                   </p>
                 </CollapsibleContent>
               </Collapsible>

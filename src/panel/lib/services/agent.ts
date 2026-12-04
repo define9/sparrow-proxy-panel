@@ -122,6 +122,8 @@ export async function recordHeartbeat(
   const agentVersion = input.agentVersion ?? node.agentVersion
   const reportedAt = input.reportedAt ? new Date(input.reportedAt) : new Date()
   const safeReportedAt = Number.isNaN(reportedAt.getTime()) ? new Date() : reportedAt
+  // 内核正常时 Agent 不带这个字段，落库时清空，避免上一次失败的原因一直挂着。
+  const coreError = input.coreError?.trim() ? input.coreError.trim() : null
 
   await db
     .insert(nodeHeartbeats)
@@ -136,6 +138,7 @@ export async function recordHeartbeat(
       onlineUsers: input.onlineUsers,
       agentVersion,
       coreVersion: input.coreVersion ?? null,
+      coreError,
       reportedAt: safeReportedAt
     })
     .onConflictDoUpdate({
@@ -150,6 +153,7 @@ export async function recordHeartbeat(
         onlineUsers: input.onlineUsers,
         agentVersion,
         coreVersion: input.coreVersion ?? null,
+        coreError,
         reportedAt: safeReportedAt
       }
     })
