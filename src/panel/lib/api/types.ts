@@ -106,6 +106,55 @@ export const TOKEN_SCOPES = [
 
 export type TokenScope = (typeof TOKEN_SCOPES)[number]
 
+/**
+ * MCP 运营凭据可授予的权限点。
+ * 刻意不含插件安装、角色权限、设置写、支付/邮件密钥：这些只允许在面板里操作。
+ */
+export const MCP_SCOPES = [
+  'admin:dashboard:read',
+  'admin:coupon:read',
+  'admin:coupon:write',
+  'admin:plan:read',
+  'admin:plan:write',
+  'admin:plan:delete',
+  'admin:order:read',
+  'admin:order:write',
+  'admin:order:refund',
+  'admin:subscription:read',
+  'admin:subscription:write',
+  'admin:node:read',
+  'admin:node:write',
+  'admin:node:delete',
+  'admin:user:read',
+  'admin:user:write',
+  'admin:user:balance',
+  'admin:log:read',
+  'admin:settings:read'
+] as const
+
+export type McpScope = (typeof MCP_SCOPES)[number]
+
+/** MCP Token 列表项：只回前缀，不返回 token_hash */
+export interface McpTokenDto {
+  id: string
+  name: string
+  prefix: string
+  scopes: string[]
+  createdAt: string
+  lastUsedAt: string | null
+  expiresAt: string | null
+  revokedAt: string | null
+}
+
+/** 创建响应：明文 token 只在这里出现一次 */
+export interface McpTokenCreatedDto extends McpTokenDto {
+  token: string
+}
+
+export interface McpSettingsDto {
+  enabled: boolean
+}
+
 export type PayMode = 'demo' | 'gateway'
 
 export interface PayResult {

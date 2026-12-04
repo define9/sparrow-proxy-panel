@@ -128,6 +128,18 @@ export const couponInputSchema = z.object({
   expiresAt: z.string().nullable().default(null)
 })
 
+/** 创建 MCP Token：scopes 的白名单校验在 service 里做（与 MCP_SCOPES 对齐） */
+export const mcpTokenCreateSchema = z.object({
+  name: z.string().trim().min(1, '请填写 Token 名称').max(64, '名称最多 64 位'),
+  scopes: z.array(z.string().trim().min(1).max(64)).max(30).default([]),
+  expiresInDays: z.coerce.number().int().min(1).max(365).nullable().optional()
+})
+
+/** MCP 全局启用开关（落 settings 表的 mcp key） */
+export const mcpSettingsSchema = z.object({
+  enabled: z.boolean()
+})
+
 export const settingsSchema = z.object({
   site: z
     .object({

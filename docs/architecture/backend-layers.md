@@ -29,11 +29,14 @@
 lib/api/response.ts   ApiError / ok / list / route() 包装
 lib/api/audit.ts      写审计日志
 lib/auth/guard.ts     会话与权限点
+lib/mcp/define-tool.ts MCP 工具的统一包装（鉴权/权限/confirm/审计/错误映射）
 lib/schemas/*.ts      zod 入参 schema（route 用来校验）
 lib/labels/*.ts       展示常量与纯函数（client-safe，不含数据访问）
 ```
 
 依赖方向是单向的：**route → service → db**。service 不得 import route，db 不得 import service。
+
+MCP 工具层（`lib/mcp/tools/*`）与 route 同级：同样只调 `lib/services/*`，同样不得碰 db，由 `check:layers` 一并校验。
 
 ## 2. 各层职责
 
@@ -176,8 +179,9 @@ CI 里与 lint / typecheck 一起跑（见 roadmap P0「CI」）。
 
 | 项 | 现状 |
 |---|---|
-| 有服务层 | ✅ `lib/services/` 16 个域（auth / agent / admin-users / settings / nodes / coupons / logs / plugins / billing / admin-commerce / stats / subscription / profile / site / setup / mail） |
-| route 直连 db | ✅ 0 个（`check:layers` 通过，89 个 handler 平均 19.8 行，最大 55 行） |
+| 有服务层 | ✅ `lib/services/` 17 个域（auth / agent / admin-users / settings / nodes / coupons / logs / plugins / billing / admin-commerce / stats / subscription / profile / site / setup / mail / mcp） |
+| route 直连 db | ✅ 0 个（`check:layers` 通过，93 个 handler，其中 4 个是 MCP 端点与管理接口） |
+| MCP 工具层 | ✅ `lib/mcp/**` 禁 db；单个工具文件 >140 行告警 |
 | schema 目录 | ⚠️ 分散在 `lib/api/{schemas,commerce-schemas,node-schemas}.ts`，待合并到 `lib/schemas/` |
 | 展示常量 | ⚠️ `lib/billing.ts`、`lib/admin-labels.ts` 在 lib 根，待归入 `lib/labels/` |
 | 测试 | ⚠️ 只有 `lib/agent/sign.test.ts`；service 单测待补 |

@@ -19,6 +19,7 @@ import {
   serializeMailSettings
 } from '@/components/admin/mail-settings-form'
 import { PaymentGateways } from '@/components/admin/payment-gateways'
+import { McpSettingsPanel } from '@/components/admin/mcp-settings'
 import {
   useAdminSettings,
   useSaveSettings,
@@ -102,6 +103,7 @@ function SettingsForm({ initial, save }: { initial: SettingsDto; save: SaveMutat
           <TabsTrigger value="registration">注册</TabsTrigger>
           <TabsTrigger value="payment">支付</TabsTrigger>
           <TabsTrigger value="email">邮件</TabsTrigger>
+          <TabsTrigger value="mcp">MCP</TabsTrigger>
           <TabsTrigger value="permissions">权限</TabsTrigger>
         </TabsList>
 
@@ -232,6 +234,10 @@ function SettingsForm({ initial, save }: { initial: SettingsDto; save: SaveMutat
               </Button>
             </div>
           </div>
+        </TabsContent>
+
+        <TabsContent value="mcp" className="pt-4">
+          <McpSettingsPanel />
         </TabsContent>
 
         <TabsContent value="permissions" className="pt-4">

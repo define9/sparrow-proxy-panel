@@ -88,6 +88,30 @@ export const personalAccessTokens = pgTable(
   (table) => [index('pat_user_idx').on(table.userId)]
 )
 
+/**
+ * MCP 运营凭据：与 PAT（spx_）分开存，前缀 spm_。
+ * 权限 = token.scopes（权限点）∩ 角色 permissions；明文只在创建时返回一次。
+ */
+export const mcpTokens = pgTable(
+  'mcp_tokens',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tokenPrefix: text('token_prefix').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    /** 权限点白名单，如 admin:coupon:write；不允许 '*' */
+    scopes: text('scopes').array().notNull().default(sql`'{}'::text[]`),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+  },
+  (table) => [index('mcp_token_user_idx').on(table.userId)]
+)
+
 export const loginLogs = pgTable(
   'login_logs',
   {

@@ -55,6 +55,7 @@
 | `next-intl` | ^4 | 多语言 |
 | `zod-openapi` | ^5 | zod → OpenAPI 3.1（契约生成） |
 | `node-cron` | ^4 | 进程内定时任务 |
+| `mcp-handler` + `@modelcontextprotocol/server` | ^2 | MCP Streamable HTTP 端点（无状态，不依赖 Redis） |
 
 ### 2.4 开发工具
 

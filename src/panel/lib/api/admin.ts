@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch, queryKeys, type ListResponse } from './client'
+import type { McpTokenCreatedDto, McpTokenDto } from './types'
 
 /* ------------------------------------------------------------------ 类型 */
 
@@ -354,6 +355,55 @@ export function useTestMailSettings() {
         method: 'POST',
         body: { to }
       })
+  })
+}
+
+/* --------------------------------------------------------------- MCP 运营 */
+
+export interface McpOverviewDto {
+  enabled: boolean
+  tokens: McpTokenDto[]
+}
+
+export function useMcpOverview() {
+  return useQuery({
+    queryKey: ['mcp'],
+    queryFn: () => apiFetch<McpOverviewDto>('/api/v1/admin/mcp')
+  })
+}
+
+export function useSaveMcpSettings() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { enabled: boolean }) =>
+      apiFetch<{ enabled: boolean }>('/api/v1/admin/mcp', { method: 'PUT', body }),
+    onSuccess: (data) => {
+      qc.setQueryData<McpOverviewDto>(['mcp'], (current) =>
+        current ? { ...current, enabled: data.enabled } : current
+      )
+      qc.invalidateQueries({ queryKey: ['logs'] })
+    }
+  })
+}
+
+export function useCreateMcpToken() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { name: string; scopes: string[]; expiresInDays: number | null }) =>
+      apiFetch<McpTokenCreatedDto>('/api/v1/admin/mcp/tokens', { method: 'POST', body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['mcp'] })
+  })
+}
+
+export function useRevokeMcpToken() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<void>(`/api/v1/admin/mcp/tokens/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['mcp'] })
+      qc.invalidateQueries({ queryKey: ['logs'] })
+    }
   })
 }
 

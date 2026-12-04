@@ -67,6 +67,25 @@ PostgreSQL 17 + Drizzle。所有表使用 `uuid` 主键（`gen_random_uuid()`，
 | expires_at | timestamptz null | |
 | revoked_at | timestamptz null | |
 
+### mcp_tokens
+
+本地 Agent 的运营凭据，只对 `/api/v1/mcp` 生效；与 PAT 表刻意分开（前缀 `spm_`），避免两类编程凭据互相提权。
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| id | uuid pk | |
+| user_id | uuid → users | 归属管理员，删除用户级联删除 |
+| name | text | 展示名（设备/Agent 名） |
+| token_prefix | text | 明文前 16 位 + `…` |
+| token_hash | text unique | `SHA-256`，明文仅创建时返回一次 |
+| scopes | text[] | 权限点白名单，实际权限 = scopes ∩ 角色权限点 |
+| last_used_at | timestamptz null | 60s 节流更新 |
+| expires_at | timestamptz null | null 表示不过期 |
+| revoked_at | timestamptz null | 吊销幂等 |
+| created_at | timestamptz | |
+
+索引：`mcp_token_user_idx (user_id)`。MCP 总开关不建表，存 `settings` 的 key=`mcp`。
+
 ### sessions
 
 管理端需要"强制下线"能力，所以会话统一存库；cookie 里只放会话标识。

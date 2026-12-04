@@ -72,6 +72,24 @@ for (const dir of ['lib/labels']) {
   }
 }
 
+// MCP 工具与协议层：只能调 service，不允许直连数据库；单个工具文件保持精简
+for (const dir of ['lib/mcp']) {
+  try {
+    for (const file of walk(join(root, dir))) {
+      if (!file.endsWith('.ts')) continue
+      const source = readFileSync(file, 'utf8')
+      if (DB_IMPORT.test(source) || DB_CALL.test(source)) {
+        errors.push(`${rel(file)} 直接访问数据库，MCP 工具只能调用 lib/services/`)
+      }
+      if (file.includes('/tools/') && source.split('\n').length > 140) {
+        warnings.push(`${rel(file)} 超过 140 行，建议按域拆分工具文件`)
+      }
+    }
+  } catch {
+    // 目录还没建，忽略
+  }
+}
+
 const tsxPages = walk(join(root, 'app')).filter(
   (file) => file.endsWith('.tsx') && !file.includes('/api/')
 )

@@ -10,7 +10,7 @@
 | 时间 | ISO 8601 UTC，如 `2026-10-24T08:00:00.000Z` |
 | 金额 | 字符串传递，避免 JS 浮点误差：`"19.90"` |
 | 字节 | 数字（字节），前端用格式化函数转 GB/TB |
-| 鉴权 | 见 §2，四套独立凭据 |
+| 鉴权 | 见 §2，五套独立凭据 |
 
 ### 成功响应
 
@@ -52,6 +52,7 @@
 | `AUTH_*` | 认证与会话 | `AUTH_INVALID_CREDENTIALS` `AUTH_2FA_REQUIRED` `AUTH_TOKEN_EXPIRED` `AUTH_REQUIRED` |
 | `PERM_*` | 权限 | `PERM_DENIED` `PERM_SCOPE_MISSING` |
 | `TOKEN_*` | 编程凭据（PAT） | `TOKEN_SCOPE_DENIED` `TOKEN_NOT_FOUND` |
+| `MCP_*` | MCP 运营端点 | `MCP_DISABLED` `MCP_AUTH_REQUIRED` `MCP_TOKEN_INVALID` `MCP_CONFIRM_REQUIRED` `MCP_RATE_LIMITED` |
 | `USER_*` | 用户 | `USER_NOT_FOUND` `USER_DISABLED` `USER_EMAIL_TAKEN` `USER_USERNAME_TAKEN` |
 | `PLAN_*` | 商品 | `PLAN_OUT_OF_STOCK` `PLAN_INACTIVE` |
 | `ORDER_*` | 订单 | `ORDER_NOT_FOUND` `ORDER_ALREADY_PAID` `ORDER_EXPIRED` |
@@ -80,19 +81,21 @@
 ├── admin/         管理端资源（RBAC）
 ├── agent/         节点通信（HMAC 签名，独立于用户体系）
 ├── plugin/        插件回调入口（per-plugin token）
+├── mcp/           MCP 协议端点（本地 Agent 运营后台，spm_ 凭据）
 ├── public/        公开接口（商品列表、公告、站点配置）
 └── ...             特殊路径见 §5
 ```
 
-### 1.1 已实现清单（89 个 handler，与本表逐条核对）
+### 1.1 已实现清单（93 个 handler，与本表逐条核对）
 
 | 域 | 已实现 |
 |---|---|
 | auth | `login` `logout` `me` `register` `email-code` `password/forgot` `password/reset` |
 | setup | `setup`（一次性初始化）、`setup/status` |
 | user | `overview` `profile` `password` `sessions`(+`{id}`) `tokens`(+`{id}`) `plans` `plans/{id}` `orders` `orders/{no}` `orders/{no}/cancel` `orders/{no}/pay` `subscriptions` `subscriptions/{id}` `traffic` |
-| admin | `plans`(+`{id}`/`duplicate`) `orders`(+`{id}`/`complete`/`refund`) `subscriptions`(+`{id}`/`batch`) `nodes`(+`{id}`/`sync`) `node-groups` `node-certificates`(+`{id}`) `users`(+`{id}`/`balance`/`sessions`) `coupons`(+`{id}`) `logs/{audit,login,tasks,agent}` `settings` `settings/mail/test` `payment/gateways`(+`{key}`/`test`) `payment/default` `stats/{overview,traffic,revenue,nodes}` `jobs/{name}/run` `plugins`(+`{key}`/`jobs`) `plugin-sources` `plugins/install`（501，流水线未实现） |
+| admin | `plans`(+`{id}`/`duplicate`) `orders`(+`{id}`/`complete`/`refund`) `subscriptions`(+`{id}`/`batch`) `nodes`(+`{id}`/`sync`) `node-groups` `node-certificates`(+`{id}`) `users`(+`{id}`/`balance`/`sessions`) `coupons`(+`{id}`) `logs/{audit,login,tasks,agent}` `settings` `settings/mail/test` `payment/gateways`(+`{key}`/`test`) `payment/default` `stats/{overview,traffic,revenue,nodes}` `jobs/{name}/run` `plugins`(+`{key}`/`jobs`) `plugin-sources` `plugins/install`（501，流水线未实现） `mcp` `mcp/tokens`(+`{id}`) |
 | agent | `register` `heartbeat` `config` `traffic` `commands` `commands/{id}/ack` |
+| mcp | `mcp`（MCP Streamable HTTP，POST/GET）、`admin/mcp`、`admin/mcp/tokens`(+`{id}`) |
 | public | `plans` `site` `status` |
 | 特殊 | `/sub/{token}`、`/sub/{token}/info` |
 
@@ -102,7 +105,7 @@
 
 ## 2. 鉴权模型
 
-四套凭据、三类调用方，**互不复用**，避免一处配置失误导致越权：会话（浏览器）与 PAT（编程）都属于用户身份，但校验路径独立。
+五套凭据、三类调用方，**互不复用**，避免一处配置失误导致越权：会话（浏览器）与 PAT（编程）都属于用户身份，但校验路径独立；节点 HMAC、插件 Token、MCP Token 各自独立。
 
 ### 2.1 用户 / 管理员
 
@@ -176,6 +179,16 @@ METHOD \n PATH \n TIMESTAMP \n NONCE \n SHA256(body)
 ### 2.3 插件
 
 `Authorization: Bearer <plugin_token>`，token 由面板签发，绑定 `plugin_id` + 权限点。插件调用面板内部 API 时使用，插件卸载即失效。
+
+### 2.4 MCP（本地 Agent 运营）
+
+`Authorization: Bearer spm_<48 hex>`，与 PAT 的 `spx_` 前缀区分，只对 `/api/v1/mcp` 生效。
+
+- 校验顺序：MCP 总开关（`settings.mcp.enabled`）→ Bearer 是否存在 → `SHA-256` 比对 `mcp_tokens.token_hash` → 未吊销、未过期、用户 `status=active`。
+- 权限 = **Token scopes ∩ 账号角色权限点**（角色为 `'*'` 时取 scopes 全集）；每个工具声明一个权限点，缺失时直接拒绝，不做降级。
+- 破坏性工具（删除、退款、调余额、批量调整、手动完成订单）必须显式传 `confirm: true`。
+- 每次写操作都写 `audit_logs`，`meta` 带 `{via:'mcp', tokenId, tokenName, tool}`；节点相关操作与后台页面口径一致。
+- 详细设计见 [mcp-server.md](./mcp-server.md)。
 
 ---
 
@@ -572,8 +585,10 @@ body `{ "command": "restart_core" }`；节点未接入 Agent 返回 409 `NODE_NO
 | 通用 API | 用户 600 次 / 分钟；管理端 1200 次 / 分钟 |
 | 插件安装 / 升级 | 5 次 / 小时（单实例），防止被当成任意 git 拉取代理 |
 
-实现：进程内滑动窗口计数（Map + 定期清理），代码在 `lib/rate-limit.ts`，由 route handler 的公共封装统一调用。
-`middleware.ts` 跑在 edge runtime，只做基于 cookie 的粗粒度拦截（例如未登录直接 401），不承担业务限流。
+上表是**目标值**，REST 侧尚未实现（`lib/rate-limit.ts` 还不存在，登录/注册等接口目前只靠 Argon2id 与失败计数）。
+已落地的只有 MCP 运营端点：按 Token 维度 120 次 / 分钟，进程内滑动窗口，代码在 `lib/mcp/rate-limit.ts`。
+
+实现约定：进程内滑动窗口计数（Map + 过期清理）；`proxy.ts` 只做基于 cookie 的粗粒度拦截（例如未登录跳登录页），不承担业务限流。
 单机单实例下无需分布式限流；多副本场景再替换为 PG 表或 Redis 实现（实现收敛在单个文件内）。
 
 ## 8. 版本与兼容
