@@ -1,4 +1,5 @@
 import { route } from '@/lib/api/response'
+import { getSiteName } from '@/lib/services/site'
 import {
   findSubscriptionByToken,
   listVisibleNodes,
@@ -28,9 +29,16 @@ const FORMAT_ALIASES: Record<string, SubscriptionFormat> = {
   json: 'singbox'
 }
 
-/** ?format= 优先，其次 Accept，最后默认 clash */
-function resolveFormat(raw: string | null, accept: string | null): SubscriptionFormat {
-  const fromQuery = FORMAT_ALIASES[(raw ?? '').trim().toLowerCase()]
+/**
+ * ?format= 优先，旧链接里的 ?target= 作为兼容别名，其次 Accept，最后默认 clash。
+ * 客户端不管用哪个参数拿到的都是同一种格式。
+ */
+function resolveFormat(
+  raw: string | null,
+  legacy: string | null,
+  accept: string | null
+): SubscriptionFormat {
+  const fromQuery = FORMAT_ALIASES[(raw ?? legacy ?? '').trim().toLowerCase()]
   if (fromQuery) return fromQuery
 
   const header = (accept ?? '').toLowerCase()
@@ -38,6 +46,29 @@ function resolveFormat(raw: string | null, accept: string | null): SubscriptionF
   if (header.includes('clash') || header.includes('yaml')) return 'clash'
   if (header.includes('v2ray') || header.includes('vmess')) return 'v2ray'
   return 'clash'
+}
+
+const EXTENSIONS: Record<SubscriptionFormat, string> = {
+  clash: 'yaml',
+  singbox: 'json',
+  v2ray: 'txt'
+}
+
+/**
+ * 客户端（FlClash / Clash Verge / sing-box）会把下载文件名当成配置名显示。
+ * 用站点名，别让所有订阅都叫 clash.txt。
+ *
+ * 中文文件名走 RFC 5987 的 filename*，同时给一个 ASCII 的 filename 兜底，
+ * 否则老客户端会把文件名显示成乱码或直接忽略。
+ */
+function contentDisposition(siteName: string, format: SubscriptionFormat) {
+  const ext = EXTENSIONS[format]
+  const safe = siteName.replace(/[\\/\r\n"']/g, '').trim()
+  const ascii = safe.replace(/[^\x20-\x7e]/g, '').trim()
+  // 站点名是纯 ASCII 时用它兜底；混了中文就不要半截英文，直接给通用名。
+  const fallback = ascii === safe && ascii ? ascii : 'subscription'
+  const full = `${safe || 'subscription'}.${ext}`
+  return `attachment; filename="${fallback}.${ext}"; filename*=UTF-8''${encodeURIComponent(full)}`
 }
 
 function plainText(body: string, status: number, headers: Record<string, string> = {}) {
@@ -53,8 +84,10 @@ function plainText(body: string, status: number, headers: Record<string, string>
 
 export const GET = route(async (req: Request, ctx: RouteContext) => {
   const { token } = await ctx.params
+  const params = new URL(req.url).searchParams
   const format = resolveFormat(
-    new URL(req.url).searchParams.get('format'),
+    params.get('format'),
+    params.get('target'),
     req.headers.get('accept')
   )
 
@@ -105,12 +138,13 @@ export const GET = route(async (req: Request, ctx: RouteContext) => {
   }
 
   const body = render(subscription, nodes, format)
+  const siteName = await getSiteName()
 
   return plainText(body, 200, {
     'content-type': contentTypeFor(),
     'subscription-userinfo': userinfo,
     'profile-update-interval': '24',
-    'content-disposition': `attachment; filename="${format}.txt"`,
+    'content-disposition': contentDisposition(siteName, format),
     etag
   })
 })

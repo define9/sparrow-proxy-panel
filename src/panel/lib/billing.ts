@@ -44,13 +44,14 @@ export const SUBSCRIPTION_FORMATS: Array<{
 ]
 
 /**
- * 订阅输出在站点同域的 /sub/{token}，格式通过 ?target= 指定。
+ * 订阅输出在站点同域的 /sub/{token}，格式通过 ?format= 指定
+ * （路由侧也接受 ?target= 作为旧别名的兼容，见 app/sub/[token]/route.ts）。
  *
  * 用 siteOrigin() 而不是直接读 NEXT_PUBLIC_SITE_URL：后者在客户端组件里
  * 会被构建期内联成 localhost（详见 lib/site-origin.ts 的说明）。
  */
 export function subscriptionUrl(token: string, format: SubscriptionFormat) {
-  return `${siteOrigin()}/sub/${token}?target=${format}`
+  return `${siteOrigin()}/sub/${token}?format=${format}`
 }
 
 export interface TimelineStep {

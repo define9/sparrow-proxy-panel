@@ -99,6 +99,23 @@ export async function getSiteConfig(): Promise<SiteConfig> {
   }
 }
 
+/**
+ * 只取站点名。订阅下载文件名要用它，没必要为了一个字符串把公告也查一遍。
+ * 取不到时回落到默认名，不抛错。
+ */
+export async function getSiteName(): Promise<string> {
+  try {
+    const [row] = await db
+      .select({ value: settings.value })
+      .from(settings)
+      .where(eq(settings.key, 'site'))
+      .limit(1)
+    return asString(parseJson(row?.value).name, 'Sparrow Panel')
+  } catch {
+    return 'Sparrow Panel'
+  }
+}
+
 /** 探活用：面板存活 + 节点在线数；数据库不可用时不抛错，降级为 degraded */
 export async function getPanelStatus(): Promise<PanelStatus> {
   const base = {

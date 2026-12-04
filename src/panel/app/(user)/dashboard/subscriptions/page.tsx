@@ -21,12 +21,16 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { apiFetch, queryKeys, type ListResponse } from '@/lib/api/client'
-import { subscriptionUrl } from '@/lib/billing'
+import { SUBSCRIPTION_FORMATS, subscriptionUrl, type SubscriptionFormat } from '@/lib/billing'
 import { daysLeft, formatDate } from '@/lib/format'
 
 export default function SubscriptionsPage() {
@@ -108,9 +112,24 @@ export default function SubscriptionsPage() {
         header: '',
         cell: ({ row }) => {
           const subscription = row.original
-          const url = subscriptionUrl(subscription.token, subscription.format)
+          const copy = (format: SubscriptionFormat) => {
+            const label = SUBSCRIPTION_FORMATS.find((item) => item.value === format)?.label ?? format
+            void navigator.clipboard
+              .writeText(subscriptionUrl(subscription.token, format))
+              .then(() => toast.success(`已复制 ${label} 订阅链接`))
+              .catch(() => toast.error('复制失败，请手动选择文本'))
+          }
           return (
-            <div className="flex justify-end">
+            <div className="flex items-center justify-end gap-1">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`复制 ${subscription.planName} 的订阅链接`}
+                title="复制订阅链接（默认格式）"
+                onClick={() => copy(subscription.format)}
+              >
+                <Copy data-icon aria-hidden="true" />
+              </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -128,17 +147,25 @@ export default function SubscriptionsPage() {
                     <Eye data-icon aria-hidden="true" />
                     查看详情
                   </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      void navigator.clipboard
-                        .writeText(url)
-                        .then(() => toast.success('已复制订阅链接'))
-                        .catch(() => toast.error('复制失败，请手动选择文本'))
-                    }}
-                  >
-                    <Copy data-icon aria-hidden="true" />
-                    复制链接
-                  </DropdownMenuItem>
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      <Copy data-icon aria-hidden="true" />
+                      复制订阅链接
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      <DropdownMenuLabel className="text-xs text-muted-foreground">
+                        选择客户端格式
+                      </DropdownMenuLabel>
+                      {SUBSCRIPTION_FORMATS.map((item) => (
+                        <DropdownMenuItem key={item.value} onSelect={() => copy(item.value)}>
+                          {item.label}
+                          <span className="ml-auto pl-3 text-xs text-muted-foreground">
+                            {item.value}
+                          </span>
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={() => setDialogSub(subscription)}>
                     <QrCode data-icon aria-hidden="true" />
