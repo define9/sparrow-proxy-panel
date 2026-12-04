@@ -34,6 +34,8 @@ FORCE=0
 DRY_RUN=0
 START_SERVICE=1
 DO_REGISTER=1
+INSTALL_CORE=1
+CORE_KIND=""
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd || echo "")
 
@@ -67,6 +69,8 @@ Sparrow Agent 安装脚本
                        （清单格式见 docs/architecture/agent-cli.md §9）
   --sha256 <hex>       二进制 sha256；不给则从 release 清单读取，都拿不到就中止
   --force              覆盖已存在的 /etc/sparrow-agent/config.yaml
+  --core <kind>        指定内核类型：sing-box（默认）/ xray；内核由面板清单提供
+  --no-core            不安装内核（只装 Agent；之后可用 `sparrow-agent core install` 补装）
   --no-register        安装后不调用 `sparrow-agent register`
   --no-start           安装 systemd 单元但不 start（只 enable）
   --dry-run            只打印将要执行的动作，不做任何修改
@@ -138,6 +142,15 @@ while [ $# -gt 0 ]; do
 		;;
 	--dry-run)
 		DRY_RUN=1
+		shift
+		;;
+	--core)
+		need_value "$1" $#
+		CORE_KIND=$2
+		shift 2
+		;;
+	--no-core)
+		INSTALL_CORE=0
 		shift
 		;;
 	--no-register)
@@ -682,7 +695,7 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/var/lib/sparrow-agent /etc/sparrow-agent -/var/log/sparrow-agent.log
+ReadWritePaths=/var/lib/sparrow-agent /etc/sparrow-agent /usr/local/bin -/var/log/sparrow-agent.log
 
 [Install]
 WantedBy=multi-user.target
@@ -720,6 +733,34 @@ if [ "$DO_REGISTER" -eq 1 ] && [ -n "$TOKEN" ]; then
 	fi
 fi
 
+# ---------------------------------------------------------------- 内核（尽力而为）
+
+# 只装缺失的内核（--if-missing）：重复跑 install.sh 不会偷偷把内核升级到最新，
+# 升级交给面板「升级内核」按钮或 `sparrow-agent core install`。
+install_core() {
+	if [ "$INSTALL_CORE" -ne 1 ]; then
+		info "已跳过内核安装（--no-core）；之后可执行 $BIN core install -c $CONF_FILE"
+		return 0
+	fi
+
+	if [ "$DRY_RUN" -eq 1 ]; then
+		info "[dry-run] $BIN core install --if-missing -c $CONF_FILE"
+		return 0
+	fi
+
+	info "安装内核（由面板清单提供，sing-box 或 xray）"
+	if [ -n "$CORE_KIND" ]; then
+		"$BIN" core install --if-missing --kind "$CORE_KIND" -c "$CONF_FILE"
+	else
+		"$BIN" core install --if-missing -c "$CONF_FILE"
+	fi || warn "内核安装失败（面板可能取不到内核清单，或节点访问不到面板）。稍后重试：
+  $BIN core install -c $CONF_FILE
+  或手动指定产物：
+  $BIN core install -c $CONF_FILE --from-url <地址> --sha256 <64位hex>"
+}
+
+install_core
+
 # ---------------------------------------------------------------- 收尾
 
 if VERSION_OUT=$("$BIN" --version 2>/dev/null); then
@@ -734,5 +775,7 @@ cat <<EOF
   journalctl -u $SERVICE -f                 # systemd 日志
   tail -f $LOG_FILE                         # 文件日志（若配置了 log_file）
   $BIN doctor -c $CONF_FILE                 # 自检
-  $BIN update --check -c $CONF_FILE         # 检查新版本
+  $BIN core status -c $CONF_FILE            # 内核版本（本地 + 面板最新）
+  $BIN core install -c $CONF_FILE           # 安装 / 升级内核
+  $BIN update --check -c $CONF_FILE         # 检查 Agent 新版本
 EOF

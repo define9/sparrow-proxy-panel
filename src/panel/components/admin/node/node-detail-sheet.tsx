@@ -10,7 +10,8 @@ import {
   RefreshCw,
   ShieldCheck,
   Terminal,
-  TriangleAlert
+  TriangleAlert,
+  Wrench
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
@@ -30,9 +31,11 @@ import { formatDate, formatRelative } from '@/lib/format'
 import {
   buildRegisterCommand,
   fetchNode,
+  issueNodeCommand,
   syncNode,
   type AdminNodeDetail,
-  type AgentEventRecord
+  type AgentEventRecord,
+  type NodeCommandName
 } from '@/lib/api/nodes'
 import { cn } from 'cn'
 
@@ -54,6 +57,13 @@ const EVENT_ICON: Record<EventTone, typeof CircleCheck> = {
   info: CircleCheck,
   warning: TriangleAlert,
   error: CircleX
+}
+
+const COMMAND_LABEL: Record<NodeCommandName, string> = {
+  reload_config: '同步配置',
+  restart_core: '重启内核',
+  upgrade_core: '升级内核',
+  update_agent: '升级 Agent'
 }
 
 const EVENT_TONE: Record<EventTone, string> = {
@@ -125,6 +135,15 @@ export function NodeDetailSheet({ nodeId, open, onOpenChange, onSynced }: NodeDe
       toast.success(`已下发配置 v${result.configVersion}`)
       queryClient.invalidateQueries({ queryKey: ['node', nodeId] })
       onSynced?.()
+    },
+    onError: (error: Error) => toast.error(error.message)
+  })
+
+  const commandMutation = useMutation({
+    mutationFn: (command: NodeCommandName) => issueNodeCommand(nodeId as string, command),
+    onSuccess: (_result, command) => {
+      toast.success(`${COMMAND_LABEL[command]} 命令已下发，节点会在 30 秒内执行`)
+      queryClient.invalidateQueries({ queryKey: ['node', nodeId] })
     },
     onError: (error: Error) => toast.error(error.message)
   })
@@ -206,6 +225,45 @@ export function NodeDetailSheet({ nodeId, open, onOpenChange, onSynced }: NodeDe
                   <DetailItem label="节点 ID" value={node.id} mono />
                   <DetailItem label="接入时间" value={formatDate(node.createdAt)} />
                 </div>
+              </section>
+
+              <Separator />
+
+              <section className="flex flex-col gap-3">
+                <h3 className="flex items-center gap-2 text-sm font-medium">
+                  <Wrench data-icon="inline-start" className="size-4 text-muted-foreground" />
+                  运维操作
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!node.agentRegistered || commandMutation.isPending}
+                    onClick={() => commandMutation.mutate('restart_core')}
+                  >
+                    重启内核
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!node.agentRegistered || commandMutation.isPending}
+                    onClick={() => commandMutation.mutate('upgrade_core')}
+                  >
+                    升级内核
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!node.agentRegistered || commandMutation.isPending}
+                    onClick={() => commandMutation.mutate('update_agent')}
+                  >
+                    升级 Agent
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  命令只入队，节点每次轮询（约 25 秒）取一条执行；结果看下面的命令历史。
+                  {node.agentRegistered ? '' : ' 节点未接入 Agent，暂时无法下发。'}
+                </p>
               </section>
 
               <Separator />

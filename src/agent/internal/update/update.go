@@ -95,8 +95,8 @@ var (
 //   - 源版本 ≤ 当前版本 → 返回 (release, nil) 且 release.UpToDate = true
 //   - 有新版本 → 返回 (release, nil) 且 release.UpToDate = false
 //
-// source=panel 目前是占位：面板尚未提供 /api/v1/public/agent/release，这里必须显式报错，
-// 不能假装成功，否则运维会以为集群已经能自动升级。
+// source=panel（默认）：向自己的面板要 /api/v1/public/agent/release，
+// 面板已经把 GitHub Release 归一化成「平台 → 地址 + sha256」。
 func Check(ctx context.Context, cfg *config.Config) (*Release, error) {
 	if cfg == nil {
 		return nil, errors.New("update: cfg 不能为空")
@@ -113,8 +113,7 @@ func Check(ctx context.Context, cfg *config.Config) (*Release, error) {
 	)
 	switch source {
 	case "panel":
-		return nil, errors.New("面板源未实现：需要面板先提供 GET /api/v1/public/agent/release（docs/architecture/agent-cli.md §9）；" +
-			"暂时请把 update.source 设为 custom-url（配 latest.json）或 github")
+		release, err = fetchPanelRelease(ctx, cfg)
 	case "custom-url":
 		release, err = fetchManifest(ctx, cfg.Update.CustomURL)
 	case "github":

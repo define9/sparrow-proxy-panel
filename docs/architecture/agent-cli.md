@@ -168,6 +168,8 @@ sparrow-agent config              # 打印当前生效配置（脱敏）
 sparrow-agent doctor              # 自检：配置、内核、网络、面板连通性、证书
 sparrow-agent update --check      # 检查新版本
 sparrow-agent update              # 执行自更新
+sparrow-agent core status         # 内核类型、已装版本、面板最新版本
+sparrow-agent core install        # 按面板清单安装/升级内核（--if-missing 跳过已装）
 sparrow-agent version
 ```
 
@@ -274,6 +276,40 @@ Agent 把内核的 per-user 计数（按 email 标签）映射为面板的 `uid`
 - 相关环境变量：`AGENT_RELEASE_REPO`（默认 `define9/sparrow-proxy-panel`）、
   `AGENT_RELEASE_TTL`（秒）、`GITHUB_TOKEN`（可选，仅用于提高 GitHub 限额）
 
+### 9.2 内核管理（由 Agent 安装与升级）
+
+内核（sing-box / Xray-core）由 Agent 自己装，**不打包进 Agent 二进制或面板镜像**。
+面板同样只做「元信息代理 + 下载中转」：
+
+```
+GET /api/v1/public/core/release?kind=sing-box|xray
+GET /api/v1/public/core/download/{kind}/{version}/{platform}
+```
+
+- `release` 代理 `SagerNet/sing-box` 与 `XTLS/Xray-core` 的 GitHub Release，带 TTL 缓存；
+  返回 `assets[platform] = { url, upstream, sha256, size, archive, binary }`
+  - `url` 指向面板中转下载（国内节点直连 GitHub 经常超时）
+  - `upstream` 是 GitHub 直链，面板中转失败时 Agent 退而直连
+  - `sha256` 取自资产的 `digest: sha256:…`；sing-box 的 `-glibc` / `-musl` / `-legacy-*`
+    变体与 `.deb` / `.rpm` / `.apk` 会被过滤，只保留主流归档
+- `download` 只放行清单里出现过的 `kind/version/platform` 三元组（白名单，防被当作开放代理），
+  流式转发上游响应，响应头带 `x-sparrow-sha256`
+
+Agent 侧安装流程（`internal/coreinstall`）：
+
+```
+拉清单 → 选平台 → 下载（主地址失败退 upstream）→ 校验 sha256
+      → 解压取出二进制 → chmod 0755 → 执行 `<bin> version` 自检
+      → 备份现有二进制为 .bak → rename 原子替换 → 失败回滚
+```
+
+- 临时目录建在**目标同分区**（`/usr/local/bin` 下），保证 `rename` 原子
+- 自检用 `version` 子命令而不是 `--version`：sing-box 只认前者
+- `install.sh` 注册成功后会执行 `sparrow-agent core install --if-missing`；
+  内核装失败只 warn，不影响 Agent 本身接入，并打印补装命令
+- 运维接口：面板节点详情「运维操作」下发 `restart_core` / `upgrade_core` / `update_agent`
+  命令，Agent 在命令长轮询里执行并回执
+
 ## 10. 可观测性
 
 | 能力 | 说明 |
@@ -300,8 +336,9 @@ LimitNOFILE=65535
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/sparrow-agent /etc/sparrow-agent
+ReadWritePaths=/var/lib/sparrow-agent /etc/sparrow-agent /usr/local/bin
 PrivateTmp=true
+# /usr/local/bin 必须可写：升级内核时 Agent 要把新二进制 rename 到 /usr/local/bin/sing-box
 
 [Install]
 WantedBy=multi-user.target
@@ -312,6 +349,7 @@ WantedBy=multi-user.target
 | 方式 | 命令 |
 |---|---|
 | 一键脚本 | `curl -fsSL https://panel.example.com/agent/install.sh \| sudo sh -s -- --url https://panel.example.com --token <token>` |
+| 一键脚本（不装内核） | 同上加 `--no-core`；换内核 `--core xray` |
 | 手动 | 下载二进制（GitHub Release）→ 写配置 → `systemctl enable --now sparrow-agent` |
 | Docker | `docker run -d --name sparrow-agent -v /etc/sparrow-agent:/etc/sparrow-agent -v /var/lib/sparrow-agent:/var/lib/sparrow-agent <image>` |
 

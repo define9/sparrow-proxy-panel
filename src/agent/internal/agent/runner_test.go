@@ -474,8 +474,8 @@ func TestCommandReloadConfigAcked(t *testing.T) {
 	}
 }
 
-// upgrade_core / update_agent 未实现时必须回执 failed + 明确原因。
-func TestUnimplementedCommandsAckFailed(t *testing.T) {
+// upgrade_core / update_agent 在面板不可用时必须回执 failed + 明确原因（不能静默成功）。
+func TestUpgradeCommandsReportFailure(t *testing.T) {
 	panel, srv := newFakePanel(t, 1)
 	kernel := newFakeCore()
 	dir := t.TempDir()
@@ -497,8 +497,11 @@ func TestUnimplementedCommandsAckFailed(t *testing.T) {
 	if acks[0].ID != "cmd-core" || acks[0].Status != "failed" {
 		t.Fatalf("upgrade_core 期望 failed，实际 %+v", acks[0])
 	}
-	if !strings.Contains(acks[0].Result["error"], "未实现") {
-		t.Fatalf("upgrade_core 原因应说明未实现，实际 %+v", acks[0].Result)
+	if acks[0].Result["error"] == "" {
+		t.Fatalf("upgrade_core 应带失败原因，实际 %+v", acks[0].Result)
+	}
+	if strings.Contains(acks[0].Result["error"], "未实现") {
+		t.Fatalf("upgrade_core 已实现，不应再回执「未实现」: %+v", acks[0].Result)
 	}
 	if acks[1].ID != "cmd-agent" || acks[1].Status != "failed" {
 		t.Fatalf("update_agent 期望 failed，实际 %+v", acks[1])

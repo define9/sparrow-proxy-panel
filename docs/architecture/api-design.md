@@ -57,7 +57,8 @@
 | `ORDER_*` | 订单 | `ORDER_NOT_FOUND` `ORDER_ALREADY_PAID` `ORDER_EXPIRED` |
 | `PAY_*` | 支付 | `PAY_SIGN_INVALID` `PAY_GATEWAY_UNAVAILABLE` `PAY_AMOUNT_MISMATCH` |
 | `SUB_*` | 订阅 | `SUB_NOT_FOUND` `SUB_EXPIRED` `SUB_OVERUSED` `SUB_DEVICE_LIMIT` |
-| `NODE_*` | 节点 | `NODE_NOT_FOUND` `NODE_DUPLICATED` `NODE_ALREADY_REGISTERED` `NODE_CERT_EXPIRED` |
+| `NODE_*` | 节点 | `NODE_NOT_FOUND` `NODE_DUPLICATED` `NODE_ALREADY_REGISTERED` `NODE_NOT_CONNECTED` `NODE_CERT_EXPIRED` |
+| `CORE_*` | 内核发布 | `CORE_RELEASE_UNAVAILABLE` `CORE_RELEASE_RATE_LIMITED` `CORE_VERSION_NOT_FOUND` `CORE_PLATFORM_NOT_FOUND` `CORE_DOWNLOAD_FAILED` |
 | `AGENT_*` | 节点通信 | `AGENT_SIGN_INVALID` `AGENT_TIMESTAMP_SKEW` `AGENT_VERSION_TOO_OLD` |
 | `PLUGIN_*` | 插件 | `PLUGIN_NOT_INSTALLED` `PLUGIN_PERMISSION_DENIED` `PLUGIN_HOOK_FAILED` `PLUGIN_REPO_FORBIDDEN` `PLUGIN_MANIFEST_INVALID` `PLUGIN_VERSION_INCOMPATIBLE` `PLUGIN_INSTALL_FAILED` |
 | `RATE_*` | 限流 | `RATE_LIMITED` |
@@ -291,6 +292,8 @@ METHOD \n PATH \n TIMESTAMP \n NONCE \n SHA256(body)
 | `POST /api/v1/plugin/callback/{pluginKey}` | 插件主动回调 |
 | `GET /api/v1/public/status` | 面板状态（供节点/监控探活） |
 | `GET /api/v1/public/agent/release` | Agent 发布元信息：**实时代理 GitHub Release**（版本 / 平台 / 下载地址 / sha256）；Release 无可用资产返回 `source: "none"`，GitHub 不可达返回 503 |
+| `GET /api/v1/public/core/release?kind=` | 内核（`sing-box` / `xray`）发布元信息，同样代理 GitHub Release；`assets[platform].url` 指向下面的中转下载 |
+| `GET /api/v1/public/core/download/{kind}/{version}/{platform}` | 内核二进制中转下载；只放行清单里出现过的三元组（白名单），流式转发上游，响应头带 `x-sparrow-sha256` |
 
 订阅输出要点：
 - 返回体为纯文本（`text/plain; charset=utf-8` 或 `application/yaml`）
@@ -415,6 +418,14 @@ Base：`/api/v1/agent`，全部需要 HMAC 签名。
 
 命令类型：`reload_config` / `restart_core` / `upgrade_core` / `update_agent` / `set_log_level` / `sync_now`。
 执行完调用 `POST /agent/commands/{id}/ack`，body `{ "status": "success", "result": {...} }`。
+
+- `upgrade_core` 的 payload 是 `{ "kind": "sing-box" | "xray" }`（面板按节点的 `core` 字段填），
+  Agent 从 `/api/v1/public/core/release` 取清单下载安装，成功后重启内核
+- `update_agent` 由 Agent 走 `internal/update`（`source=panel` 时请求
+  `/api/v1/public/agent/release`），替换二进制后提示重启服务生效
+
+管理端下发入口：`POST /api/v1/admin/nodes/{id}/commands`（需要 `admin:node:write`），
+body `{ "command": "restart_core" }`；节点未接入 Agent 返回 409 `NODE_NOT_CONNECTED`。
 
 ---
 

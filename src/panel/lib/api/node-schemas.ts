@@ -27,6 +27,13 @@ export const nodeUpdateSchema = z.object({
   remark: z.string().nullable().optional()
 })
 
+/** Agent 运维命令：只允许这几个，避免把面板变成任意命令下发通道 */
+export const nodeCommandSchema = z.object({
+  command: z.enum(['reload_config', 'restart_core', 'upgrade_core', 'update_agent'])
+})
+
+export type NodeCommandName = z.infer<typeof nodeCommandSchema>['command']
+
 export const nodeGroupInputSchema = z.object({
   name: z.string().min(1, '请填写节点组名称'),
   region: z.string().default(''),

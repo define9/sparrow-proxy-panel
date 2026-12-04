@@ -12,12 +12,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"sync"
 	"time"
 
 	"sparrow/agent/internal/client"
 	"sparrow/agent/internal/config"
 	"sparrow/agent/internal/core"
+	"sparrow/agent/internal/coreinstall"
 	"sparrow/agent/internal/model"
 	"sparrow/agent/internal/traffic"
 	"sparrow/agent/internal/update"
@@ -473,6 +475,17 @@ func (r *Runner) applyConfig(ctx context.Context, resp *model.ConfigResponse) er
 	if len(resp.Config) == 0 {
 		return errors.New("下发的配置为空")
 	}
+	// 面板允许给节点指定内核类型（nodes.core）。内核进程在启动时就固定了，
+	// 运行中切换风险大，所以这里只提示不一致，由面板「升级内核」命令 + 重启来收敛。
+	if panelCore := coreinstall.NormalizeKind(resp.Core); resp.Core != "" &&
+		string(panelCore) != string(coreinstall.NormalizeKind(r.cfg.Core.Type)) {
+		r.log.Warn(
+			"面板指定的内核类型与本地配置不一致，本次仍按本地内核运行",
+			"panel_core", resp.Core,
+			"local_core", r.cfg.Core.Type,
+			"hint", "把 config.yaml 的 core.type 改成面板值后重启，或用面板「升级内核」下发命令",
+		)
+	}
 	if err := r.kernel.Apply(ctx, resp.Config); err != nil {
 		return err
 	}
@@ -542,9 +555,50 @@ func (r *Runner) execCommand(ctx context.Context, cmd model.Command) {
 		r.log.Info("收到 set_log_level，当前实现需重启生效")
 		result = map[string]string{"note": "日志级别变更需重启生效"}
 	case "upgrade_core":
-		// 内核升级需要面板下发二进制并校验，当前未实现，明确回执而不是静默成功。
-		ack.Status = "failed"
-		result = map[string]string{"error": "upgrade_core 未实现：内核升级需由面板下发二进制并校验（见 docs/architecture/agent-cli.md §9）"}
+		// 面板可以带 payload {"kind":"sing-box"} 指定内核；缺省用本地配置里的 core.type。
+		var payload struct {
+			Kind string `json:"kind"`
+		}
+		if len(cmd.Payload) > 0 {
+			_ = json.Unmarshal(cmd.Payload, &payload)
+		}
+		rawKind := payload.Kind
+		if rawKind == "" {
+			rawKind = r.cfg.Core.Type
+		}
+		kind := coreinstall.NormalizeKind(rawKind)
+		binary := r.cfg.Core.Binary
+		if binary == "" {
+			binary = "/usr/local/bin/" + coreinstall.BinaryName(kind)
+		}
+
+		installed, upgradeErr := coreinstall.InstallFromPanel(ctx, r.cfg.Panel.URL, kind, binary)
+		if upgradeErr != nil {
+			ack.Status = "failed"
+			result = map[string]string{"error": upgradeErr.Error()}
+			break
+		}
+		r.setCoreVersion(installed.VersionOut)
+		// 新二进制要真正生效必须重启内核；重启失败不算升级失败，但要在回执里说明。
+		restartErr := r.kernel.Restart(ctx)
+		r.collector.Reset()
+		result = map[string]any{
+			"kind":          installed.Kind,
+			"version":       installed.Version,
+			"binary":        installed.Binary,
+			"backup":        installed.Backup,
+			"versionOutput": installed.VersionOut,
+		}
+		if restartErr != nil {
+			ack.Status = "failed"
+			result = map[string]any{
+				"kind":      installed.Kind,
+				"version":   installed.Version,
+				"binary":    installed.Binary,
+				"restarted": false,
+				"error":     fmt.Sprintf("内核已更新，但重启失败: %v", restartErr),
+			}
+		}
 	case "update_agent":
 		release, err := update.Check(ctx, r.cfg)
 		if err != nil {
@@ -552,10 +606,29 @@ func (r *Runner) execCommand(ctx context.Context, cmd model.Command) {
 			result = map[string]string{"error": err.Error()}
 			break
 		}
-		result = map[string]string{
+		if release.UpToDate {
+			result = map[string]any{
+				"currentVersion": update.CurrentVersion(),
+				"latestVersion":  release.Version,
+				"note":           "已是最新版本",
+			}
+			break
+		}
+		current, err := os.Executable()
+		if err != nil {
+			ack.Status = "failed"
+			result = map[string]string{"error": fmt.Sprintf("定位当前二进制失败: %v", err)}
+			break
+		}
+		if err := update.Apply(ctx, r.cfg, current, release); err != nil {
+			ack.Status = "failed"
+			result = map[string]string{"error": err.Error()}
+			break
+		}
+		result = map[string]any{
 			"currentVersion": update.CurrentVersion(),
 			"latestVersion":  release.Version,
-			"note":           "自更新下载与替换尚未实现，请手工升级",
+			"note":           "二进制已替换，重启 sparrow-agent 服务后生效（systemctl restart sparrow-agent）",
 		}
 	default:
 		ack.Status = "failed"

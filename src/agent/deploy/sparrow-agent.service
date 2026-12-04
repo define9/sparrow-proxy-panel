@@ -33,7 +33,8 @@ RestrictRealtime=true
 LockPersonality=true
 # 只有这两个目录可写：本机缓存/流量队列 与 配置（register 要回写凭据）；
 # 日志文件单独放行（`-` 前缀表示文件不存在时忽略），install.sh 会预先创建它。
-ReadWritePaths=/var/lib/sparrow-agent /etc/sparrow-agent -/var/log/sparrow-agent.log
+# /usr/local/bin 是内核（sing-box / xray）的安装目录，「升级内核」命令要能替换二进制
+ReadWritePaths=/var/lib/sparrow-agent /etc/sparrow-agent /usr/local/bin -/var/log/sparrow-agent.log
 # 注意：不要加 PrivateDevices=true 或 RestrictAddressFamilies 限制，
 # sing-box/xray 的 tun 模式需要 /dev/net/tun 与 AF_NETLINK。
 

@@ -163,6 +163,15 @@ export function syncNode(id: string) {
   )
 }
 
+export type NodeCommandName = 'reload_config' | 'restart_core' | 'upgrade_core' | 'update_agent'
+
+export function issueNodeCommand(id: string, command: NodeCommandName) {
+  return apiFetch<{ commandId: string; command: string; status: string; issuedAt: string }>(
+    `/api/v1/admin/nodes/${id}/commands`,
+    { method: 'POST', body: { command } }
+  )
+}
+
 export function fetchNodeGroups() {
   return apiFetch<{ data: AdminNodeGroup[] }>('/api/v1/admin/node-groups')
 }

@@ -341,7 +341,17 @@ curl -fsSL https://你的域名/agent/install.sh | sudo sh -s -- \
 两者都拿不到当前平台的地址与 sha256 时会中止，并提示可用 `--manifest` / `--from-url` 手动指定
 （常见于 GitHub 上还没有 `agent/*` Release、面板被墙、或节点架构不在发布范围）。
 
-脚本会：校验 sha256 → 装二进制到 `/usr/local/bin/sparrow-agent` → 写 `/etc/sparrow-agent/config.yaml`（0600）→ 创建数据目录 → 调用 `register` 拿 `node_id/node_secret` → 装 systemd 单元并启动。
+脚本会：校验 sha256 → 装二进制到 `/usr/local/bin/sparrow-agent` → 写 `/etc/sparrow-agent/config.yaml`（0600）→ 创建数据目录 → 调用 `register` 拿 `node_id/node_secret` → 装 systemd 单元并启动 → **按面板清单安装内核**。
+
+内核（默认 sing-box，可用 `--core xray` 换）由 Agent 自己装，二进制走面板中转
+（`/api/v1/public/core/download/...`），节点不用能上 GitHub：
+
+```bash
+curl -fsSL https://你的域名/agent/install.sh | sudo sh -s -- --url https://你的域名 --token <令牌> --core xray
+curl -fsSL https://你的域名/agent/install.sh | sudo sh -s -- --url https://你的域名 --token <令牌> --no-core   # 自己管内核
+```
+
+内核装失败只 warn，不影响 Agent 接入；事后补装：`sudo sparrow-agent core install -c /etc/sparrow-agent/config.yaml`。
 
 ### 7.3 节点上确认
 
@@ -353,8 +363,15 @@ sudo journalctl -u sparrow-agent -f
 
 面板「节点管理」里该节点应变「在线」，`/admin/nodes` 能看到 CPU/内存/在线人数。
 
-> 节点需要先装代理内核（sing-box 或 xray），Agent 只负责拉起与热重载：
-> `curl -fsSL https://sing-box.app/install.sh | sudo sh`
+检查内核：
+
+```bash
+sudo sparrow-agent core status          # 已装版本 vs 面板最新版本
+sudo sparrow-agent core install         # 手动装/升级（--if-missing 跳过已装）
+```
+
+> 老脚本（0.1.x 之前）不装内核，节点上需要手工 `curl -fsSL https://sing-box.app/install.sh | sudo sh`。
+> 现在默认会装，`--no-core` 可关闭。
 
 ### 7.4 升级 Agent
 
@@ -366,6 +383,9 @@ docker compose restart panel    # 可选：让面板缓存立刻刷新，否则�
 # 每个节点（幂等，会先停服务再替换）
 curl -fsSL https://你的域名/agent/install.sh | sudo sh -s -- --url https://你的域名
 ```
+
+也可以从面板操作：节点详情 → 运维操作 → 「升级 Agent」/「升级内核」/「重启内核」。
+命令只是入队，Agent 每 25 秒轮询取一条，执行结果看节点详情的命令历史。
 
 ## 8. 排障
 

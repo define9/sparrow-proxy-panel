@@ -6,6 +6,7 @@ import { daysUntil, parseCertificateValidity } from '@/lib/api/cert'
 import { toAdminNode, type AdminNodeRecord } from '@/lib/api/node-record'
 import type {
   certificateInputSchema,
+  nodeCommandSchema,
   nodeGroupInputSchema,
   nodeGroupUpdateSchema,
   nodeQuerySchema,
@@ -343,6 +344,56 @@ export async function syncNode(_actorId: string, id: string): Promise<SyncNodeRe
     commandId: command!.id,
     commandStatus: command!.status,
     syncedAt: new Date().toISOString()
+  }
+}
+
+type NodeCommand = z.infer<typeof nodeCommandSchema>['command']
+
+export interface NodeCommandDto {
+  commandId: string
+  command: string
+  status: string
+  issuedAt: string
+}
+
+/**
+ * 下发一条 Agent 运维命令（重启内核 / 升级内核 / 升级 Agent）。
+ *
+ * 未接入的节点没有可执行的 Agent，直接拒绝——否则命令会永远挂在队列里，
+ * 运维还以为已经下发了。
+ */
+export async function issueNodeCommand(
+  _actorId: string,
+  id: string,
+  command: NodeCommand
+): Promise<NodeCommandDto> {
+  assertUuid(id, 'NODE_NOT_FOUND', '节点不存在')
+
+  const [node] = await db
+    .select({ id: nodes.id, core: nodes.core, agentSecretHash: nodes.agentSecretHash })
+    .from(nodes)
+    .where(eq(nodes.id, id))
+    .limit(1)
+
+  if (!node) throw new ApiError(404, 'NODE_NOT_FOUND', '节点不存在')
+  if (!node.agentSecretHash) {
+    throw new ApiError(409, 'NODE_NOT_CONNECTED', '节点还没有接入 Agent，无法下发命令')
+  }
+
+  // upgrade_core 带上节点配置的内核类型，Agent 才知道该装 sing-box 还是 xray。
+  const payload =
+    command === 'upgrade_core' ? JSON.stringify({ kind: node.core }) : JSON.stringify({})
+
+  const [created] = await db
+    .insert(agentCommands)
+    .values({ nodeId: id, command, payload })
+    .returning({ id: agentCommands.id, status: agentCommands.status, issuedAt: agentCommands.issuedAt })
+
+  return {
+    commandId: created!.id,
+    command,
+    status: created!.status,
+    issuedAt: created!.issuedAt.toISOString()
   }
 }
 

@@ -8,11 +8,13 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strings"
 	"syscall"
 
 	"sparrow/agent/internal/agent"
 	"sparrow/agent/internal/client"
 	"sparrow/agent/internal/config"
+	"sparrow/agent/internal/coreinstall"
 	"sparrow/agent/internal/health"
 	"sparrow/agent/internal/logger"
 	"sparrow/agent/internal/model"
@@ -41,6 +43,8 @@ func main() {
 		err = cmdDoctor(os.Args[2:])
 	case "update":
 		err = cmdUpdate(os.Args[2:])
+	case "core":
+		err = cmdCore(os.Args[2:])
 	case "version", "-v", "--version":
 		fmt.Printf("sparrow-agent %s (%s/%s, go %s)\n", model.Version, runtime.GOOS, runtime.GOARCH, runtime.Version())
 	case "help", "-h", "--help":
@@ -66,6 +70,8 @@ func usage() {
   sparrow-agent status [-c config.yaml]           本地状态
   sparrow-agent config [-c config.yaml]           打印生效配置（密钥脱敏）
   sparrow-agent doctor [-c config.yaml]           自检：配置 / 内核 / 面板连通性
+  sparrow-agent core status [-c config.yaml]      查看内核版本（本地 + 面板最新）
+  sparrow-agent core install [-c config.yaml]     安装 / 升级内核（sing-box 或 xray）
   sparrow-agent update [--check]                 自更新
   sparrow-agent version                           版本信息
 `)
@@ -249,4 +255,142 @@ func cmdUpdate(args []string) error {
 	}
 	fmt.Printf("已更新到 %s，请重启服务\n", release.Version)
 	return nil
+}
+
+func cmdCore(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("用法：sparrow-agent core status|install [-c config.yaml]")
+	}
+	switch args[0] {
+	case "status":
+		return cmdCoreStatus(args[1:])
+	case "install", "upgrade":
+		return cmdCoreInstall(args[1:])
+	default:
+		return fmt.Errorf("未知的 core 子命令 %q（支持 status / install）", args[0])
+	}
+}
+
+// cmdCoreStatus 只读：本地已安装版本 + 面板提供的最新版本，不下载任何东西。
+func cmdCoreStatus(args []string) error {
+	fs := flag.NewFlagSet("core status", flag.ExitOnError)
+	path := fs.String("c", defaultConfigPath, "配置文件路径")
+	kind := fs.String("kind", "", "内核类型：sing-box / xray（省略时用配置里的 core.type）")
+	_ = fs.Parse(args)
+
+	cfg, err := config.Load(*path)
+	if err != nil {
+		return err
+	}
+
+	k := coreinstall.NormalizeKind(firstNonEmpty(*kind, cfg.Core.Type))
+	binary := firstNonEmpty(cfg.Core.Binary, "/usr/local/bin/"+coreinstall.BinaryName(k))
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	fmt.Printf("内核类型     %s\n", k)
+	fmt.Printf("可执行路径   %s\n", binary)
+	if version, versionErr := coreinstall.InstalledVersion(ctx, binary); versionErr != nil {
+		fmt.Printf("已安装版本   （无：%v）\n", versionErr)
+	} else {
+		fmt.Printf("已安装版本   %s\n", version)
+	}
+
+	// 面板不可达只提示，不影响 status 的退出码。
+	manifest, manifestErr := coreinstall.FetchManifest(ctx, cfg.Panel.URL, string(k))
+	if manifestErr != nil {
+		fmt.Printf("面板最新版本 （取不到：%v）\n", manifestErr)
+		return nil
+	}
+	fmt.Printf("面板最新版本 %s（当前平台 %s）\n", manifest.Version, update.PlatformKey())
+	return nil
+}
+
+func cmdCoreInstall(args []string) error {
+	fs := flag.NewFlagSet("core install", flag.ExitOnError)
+	path := fs.String("c", defaultConfigPath, "配置文件路径")
+	kind := fs.String("kind", "", "内核类型：sing-box / xray（省略时用配置里的 core.type）")
+	dest := fs.String("dest", "", "安装路径（省略时用配置里的 core.binary）")
+	fromURL := fs.String("from-url", "", "手动指定产物地址（离线/镜像场景），需同时给 --sha256")
+	sha256Sum := fs.String("sha256", "", "产物 sha256（配合 --from-url）")
+	archive := fs.String("archive", "", "压缩格式：tar.gz / zip（省略时按 URL 后缀推断）")
+	binary := fs.String("binary", "", "压缩包内可执行文件名（省略时按内核类型推断）")
+	checkOnly := fs.Bool("check", false, "只检查面板上的最新版本，不下载")
+	ifMissing := fs.Bool("if-missing", false, "目标内核已存在且可用时直接退出（安装脚本用）")
+	_ = fs.Parse(args)
+
+	cfg, err := config.Load(*path)
+	if err != nil {
+		return err
+	}
+
+	k := coreinstall.NormalizeKind(firstNonEmpty(*kind, cfg.Core.Type))
+	target := firstNonEmpty(*dest, cfg.Core.Binary, "/usr/local/bin/"+coreinstall.BinaryName(k))
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	// install.sh 用：已装好的内核不重复下载（避免重跑安装脚本就偷偷升级）。
+	if *ifMissing {
+		if version, versionErr := coreinstall.InstalledVersion(ctx, target); versionErr == nil {
+			fmt.Printf("内核已存在（%s），跳过安装\\n", version)
+			return nil
+		}
+	}
+
+	if *fromURL != "" {
+		if *sha256Sum == "" {
+			return fmt.Errorf("--from-url 需要同时提供 --sha256（否则无法校验完整性）")
+		}
+		result, err := coreinstall.Install(ctx, target, coreinstall.Spec{
+			Kind:    k,
+			Version: "custom",
+			URL:     *fromURL,
+			SHA256:  strings.ToLower(strings.TrimSpace(*sha256Sum)),
+			Archive: firstNonEmpty(*archive, guessArchive(*fromURL)),
+			Binary:  firstNonEmpty(*binary, coreinstall.BinaryName(k)),
+		})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("已安装 %s → %s（%s）\n", result.Version, result.Binary, result.VersionOut)
+		return nil
+	}
+
+	if *checkOnly {
+		manifest, err := coreinstall.FetchManifest(ctx, cfg.Panel.URL, string(k))
+		if err != nil {
+			return err
+		}
+		fmt.Printf("面板最新版本 %s（当前平台 %s）\n", manifest.Version, update.PlatformKey())
+		return nil
+	}
+
+	result, err := coreinstall.InstallFromPanel(ctx, cfg.Panel.URL, k, target)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("已安装 %s %s → %s（%s）\n", result.Kind, result.Version, result.Binary, result.VersionOut)
+	if result.Backup != "" {
+		fmt.Printf("旧版本备份在 %s\n", result.Backup)
+	}
+	return nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+// guessArchive 从 URL 后缀推断压缩格式；推断不出来按 tar.gz（sing-box 的主流派发方式）。
+func guessArchive(raw string) string {
+	if strings.HasSuffix(strings.ToLower(strings.TrimSpace(raw)), ".zip") {
+		return coreinstall.ArchiveZip
+	}
+	return coreinstall.ArchiveTarGz
 }
