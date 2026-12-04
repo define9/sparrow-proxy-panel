@@ -41,8 +41,9 @@ type Options struct {
 
 // UserDirectory 是内核的可选能力：接收面板 rules.users 的 email → uid 映射。
 //
-// 主循环拿到配置后应先调用 BindUsers(kernel, resp.Rules.Users) 再 Apply；
-// 内核配置里自带 uid 时（面板当前就是这么下发的）即使不调用也能正确归因。
+// 主循环拿到配置后应先调用 BindUsers(kernel, resp.Rules.Users) 再 Apply。
+// sing-box 的 users 结构里没有 uid 字段（内核会拒绝未知字段），内核只把
+// users[].name 当作用户标识，所以 email → uid 的映射只能靠这里注入。
 type UserDirectory interface {
 	SetUsers(users []model.ConfigUser)
 }

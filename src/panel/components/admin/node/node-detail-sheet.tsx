@@ -6,6 +6,8 @@ import {
   CircleX,
   Clock,
   Cpu,
+  KeyRound,
+  Loader2,
   Network,
   RefreshCw,
   ShieldCheck,
@@ -33,6 +35,7 @@ import {
   fetchNode,
   issueNodeCommand,
   syncNode,
+  updateNode,
   type AdminNodeDetail,
   type AgentEventRecord,
   type NodeCommandName
@@ -148,6 +151,17 @@ export function NodeDetailSheet({ nodeId, open, onOpenChange, onSynced }: NodeDe
     onError: (error: Error) => toast.error(error.message)
   })
 
+  // 轮换密钥：旧的公钥立刻失效，客户端要重新拉订阅才能连上
+  const rotateMutation = useMutation({
+    mutationFn: () => updateNode(nodeId as string, { rotateRealityKey: true }),
+    onSuccess: () => {
+      toast.success('密钥已轮换，请让客户端重新拉取订阅')
+      queryClient.invalidateQueries({ queryKey: ['node', nodeId] })
+      queryClient.invalidateQueries({ queryKey: ['nodes'] })
+    },
+    onError: (error: Error) => toast.error(error.message)
+  })
+
   const registerCommand =
     node?.registrationToken && typeof window !== 'undefined'
       ? buildRegisterCommand(window.location.origin, node.registrationToken)
@@ -226,6 +240,55 @@ export function NodeDetailSheet({ nodeId, open, onOpenChange, onSynced }: NodeDe
                   <DetailItem label="接入时间" value={formatDate(node.createdAt)} />
                 </div>
               </section>
+
+              {node.tlsMode === 'reality' ? (
+                <>
+                  <Separator />
+
+                  <section className="flex flex-col gap-3">
+                    <h3 className="flex items-center gap-2 text-sm font-medium">
+                      <KeyRound data-icon="inline-start" className="size-4 text-muted-foreground" />
+                      REALITY
+                    </h3>
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+                      <DetailItem
+                        label="伪装目标"
+                        value={node.realityServer ?? '未设置'}
+                        mono
+                      />
+                      <DetailItem
+                        label="Short ID"
+                        value={node.realityShortId ?? '未设置'}
+                        mono
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <span className="text-xs text-muted-foreground">公钥</span>
+                      <span className="break-all font-mono text-xs">
+                        {node.realityPublicKey ?? '未生成'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={rotateMutation.isPending}
+                        onClick={() => rotateMutation.mutate()}
+                      >
+                        {rotateMutation.isPending ? (
+                          <Loader2 data-icon="inline-start" className="animate-spin" />
+                        ) : (
+                          <RefreshCw data-icon="inline-start" />
+                        )}
+                        轮换密钥
+                      </Button>
+                      <p className="text-xs text-muted-foreground">
+                        轮换后旧公钥立即失效，客户端需要重新拉取订阅。
+                      </p>
+                    </div>
+                  </section>
+                </>
+              ) : null}
 
               <Separator />
 

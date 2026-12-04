@@ -9,6 +9,14 @@
  * 只保证结构正确，不追求内核参数完备；插件可通过 subscription.render hook 覆盖。
  */
 
+import {
+  normalizeNetwork,
+  normalizeTlsMode,
+  type NodeNetwork,
+  type NodeTlsMode
+} from '@/lib/agent/protocol-capabilities'
+import { nodePassword, nodeUuid } from './credentials'
+
 export type SubscriptionFormat = 'clash' | 'v2ray' | 'singbox'
 
 export interface RenderSubscription {
@@ -35,55 +43,44 @@ export interface RenderNode {
   realityShortId?: string | null
   flow?: string | null
   method?: string | null
+  /** 绑定的证书；为空说明服务端是自签证书，客户端只能跳过校验 */
+  certificateId?: string | null
 }
 
 const PROXY_TYPES = new Set(['vless', 'vmess', 'trojan', 'shadowsocks', 'hysteria2', 'tuic'])
-
-/** 与内核无关的确定性 uuid：同一订阅 + 同一节点永远得到同一个 id */
-export function nodeUuid(subscriptionToken: string, nodeId: string) {
-  const source = `${subscriptionToken}:${nodeId}`
-  const bytes = new Uint8Array(16)
-  let h1 = 0x811c9dc5
-  let h2 = 0x01000193
-  for (let i = 0; i < source.length; i += 1) {
-    const code = source.charCodeAt(i)
-    h1 = (h1 ^ code) * 0x01000193
-    h2 = (h2 + code * (i + 7)) * 0x85ebca6b
-  }
-  for (let i = 0; i < 16; i += 1) {
-    h1 = (h1 ^ (h1 >>> 13)) * 0x5bd1e995
-    h2 = (h2 ^ (h2 >>> 15)) * 0x27d4eb2f
-    bytes[i] = (h1 ^ h2 ^ (i * 31)) & 0xff
-  }
-  bytes[6] = (bytes[6] & 0x0f) | 0x40
-  bytes[8] = (bytes[8] & 0x3f) | 0x80
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
-  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20, 32)].join(
-    '-'
-  )
-}
-
-function nodePassword(subscriptionToken: string, nodeId: string) {
-  return nodeUuid(subscriptionToken, nodeId).replace(/-/g, '').slice(0, 24)
-}
 
 function displayName(node: RenderNode) {
   return node.name || node.host
 }
 
-function transportOf(node: RenderNode) {
-  const network = (node.network ?? 'tcp').toLowerCase()
-  if (network === 'ws' || network === 'grpc') return network
-  return 'tcp'
+/** 协议不支持的传输层（kcp/quic、shadowsocks 上的 ws 等）一律退到 tcp，跟服务端保持一致 */
+function transportOf(node: RenderNode): NodeNetwork {
+  return normalizeNetwork(node.protocol, node.network)
+}
+
+function tlsModeOf(node: RenderNode): NodeTlsMode {
+  return normalizeTlsMode(node.protocol, node.tlsMode)
 }
 
 function tlsEnabled(node: RenderNode) {
-  return (node.tlsMode ?? 'none') !== 'none'
+  return tlsModeOf(node) !== 'none'
 }
 
 function realityEnabled(node: RenderNode) {
-  return node.tlsMode === 'reality' && !!node.realityPublicKey
+  return tlsModeOf(node) === 'reality' && !!node.realityPublicKey
 }
+
+/**
+ * 是否要跳过证书校验。
+ * 面板没给节点绑证书时，服务端走的是内核自签（insecure: true），客户端不跳过就握不上。
+ */
+function tlsInsecure(node: RenderNode) {
+  if (realityEnabled(node)) return false
+  if (!tlsEnabled(node)) return false
+  return !!node.allowInsecure || !node.certificateId
+}
+
+/** TLS 是否要跳过证书校验见 tlsInsecure；ALPN 用 node.alpn（面板默认不写，交给协议自己定） */
 
 function json(value: unknown) {
   return JSON.stringify(value)
@@ -144,9 +141,10 @@ function clashProxy(subscription: RenderSubscription, node: RenderNode): string[
 
   if (tlsEnabled(node)) {
     lines.push('    tls: true')
-    if (node.sni) lines.push(`    servername: ${yamlString(node.sni)}`)
+    const serverName = node.sni ?? node.host
+    if (serverName) lines.push(`    servername: ${yamlString(serverName)}`)
     if (node.alpn?.length) lines.push(`    alpn: [${node.alpn.map(yamlString).join(', ')}]`)
-    if (node.allowInsecure) lines.push('    skip-cert-verify: true')
+    if (tlsInsecure(node)) lines.push('    skip-cert-verify: true')
     if (node.protocol === 'vless' || node.protocol === 'vmess') {
       lines.push('    client-fingerprint: chrome')
     }
@@ -171,6 +169,14 @@ function clashProxy(subscription: RenderSubscription, node: RenderNode): string[
     } else if (transport === 'grpc') {
       lines.push('    grpc-opts:')
       lines.push(`      grpc-service-name: ${yamlString(node.path ?? 'grpc')}`)
+    } else if (transport === 'http') {
+      lines.push('    http-opts:')
+      lines.push('      method: "GET"')
+      lines.push(`      path: [${yamlString(node.path ?? '/')}]`)
+      if (node.hostHeader) {
+        lines.push('      headers:')
+        lines.push(`        Host: [${yamlString(node.hostHeader)}]`)
+      }
     }
   }
 
@@ -220,17 +226,19 @@ function v2rayStreamSettings(node: RenderNode) {
     security: realityEnabled(node) ? 'reality' : tlsEnabled(node) ? 'tls' : 'none'
   }
 
+  const serverName = node.sni ?? node.host
+
   if (tlsEnabled(node)) {
     stream.tlsSettings = {
-      serverName: node.sni ?? node.host,
-      allowInsecure: !!node.allowInsecure,
+      ...(serverName ? { serverName } : {}),
+      allowInsecure: tlsInsecure(node),
       ...(node.alpn?.length ? { alpn: node.alpn } : {})
     }
   }
 
   if (realityEnabled(node)) {
     stream.realitySettings = {
-      serverName: node.sni ?? node.host,
+      ...(serverName ? { serverName } : {}),
       publicKey: node.realityPublicKey,
       shortId: node.realityShortId ?? '',
       fingerprint: 'chrome'
@@ -244,6 +252,11 @@ function v2rayStreamSettings(node: RenderNode) {
     }
   } else if (transport === 'grpc') {
     stream.grpcSettings = { serviceName: node.path ?? 'grpc' }
+  } else if (transport === 'http') {
+    stream.httpSettings = {
+      path: node.path ?? '/',
+      ...(node.hostHeader ? { host: [node.hostHeader] } : {})
+    }
   }
 
   return stream
@@ -357,11 +370,12 @@ function renderV2ray(subscription: RenderSubscription, nodes: RenderNode[]): str
 
 function singboxTls(node: RenderNode) {
   if (!tlsEnabled(node)) return undefined
+  const serverName = node.sni ?? node.host
   return {
     enabled: true,
-    server_name: node.sni ?? node.host,
+    ...(serverName ? { server_name: serverName } : {}),
     ...(node.alpn?.length ? { alpn: node.alpn } : {}),
-    ...(node.allowInsecure ? { insecure: true } : {}),
+    ...(tlsInsecure(node) ? { insecure: true } : {}),
     ...(realityEnabled(node)
       ? {
           reality: {
@@ -369,6 +383,7 @@ function singboxTls(node: RenderNode) {
             public_key: node.realityPublicKey,
             short_id: node.realityShortId ?? ''
           },
+          // REALITY 客户端必须开 uTLS，否则内核报 uTLS is required by reality client
           utls: { enabled: true, fingerprint: 'chrome' }
         }
       : {})
@@ -386,6 +401,13 @@ function singboxTransport(node: RenderNode) {
   }
   if (transport === 'grpc') {
     return { type: 'grpc', service_name: node.path ?? 'grpc' }
+  }
+  if (transport === 'http') {
+    return {
+      type: 'http',
+      path: node.path ?? '/',
+      ...(node.hostHeader ? { host: [node.hostHeader] } : {})
+    }
   }
   return undefined
 }

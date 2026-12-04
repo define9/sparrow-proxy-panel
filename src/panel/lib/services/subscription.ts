@@ -113,7 +113,8 @@ export async function listVisibleNodes(subscription: {
       realityPublicKey: nodes.realityPublicKey,
       realityShortId: nodes.realityShortId,
       flow: nodes.flow,
-      method: nodes.method
+      method: nodes.method,
+      certificateId: nodes.certificateId
     })
     .from(nodes)
     .where(where)
@@ -135,7 +136,8 @@ export async function listVisibleNodes(subscription: {
     realityPublicKey: row.realityPublicKey,
     realityShortId: row.realityShortId,
     flow: row.flow,
-    method: row.method
+    method: row.method,
+    certificateId: row.certificateId
   }))
 }
 

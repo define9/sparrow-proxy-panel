@@ -394,6 +394,102 @@ Base：`/api/v1/agent`，全部需要 HMAC 签名。
 
 若 `X-Config-Version` 与当前一致 → 返回 `304 Not Modified`（省流量，节点常在弱网）。
 
+#### 协议能力矩阵
+
+sing-box 的 inbound 结构不是「所有协议都能随便组合」。面板下发配置前会先按下面的矩阵收敛
+（实现见 `lib/agent/protocol-capabilities.ts`），非法组合在创建/更新节点时就会被拒绝：
+
+| 协议 | TLS | REALITY | 传输层 | 合法组合 |
+|---|---|---|---|---|
+| vless / vmess / trojan | 可选 | 可选 | 可选 | `{none, tls, reality}` × `{tcp, ws, grpc, http}` |
+| shadowsocks | **不可用** | 不可用 | **不可用** | `none` × `tcp` |
+| hysteria2 / tuic | **必须** | **不可用** | **不可用** | `tls` × `tcp` |
+
+依据（sing-box v1.14.7 源码 + 真机 `check` / `run` 验证）：
+
+- `option/shadowsocks.go` 的 inbound/outbound 都没有 TLS 容器，inbound 也没有 transport；
+  带上就报 `inbounds[0].tls: json: unknown field "tls"`。
+- `protocol/hysteria2/inbound.go` 与 `protocol/tuic/inbound.go` 都是
+  `options.TLS == nil || !options.TLS.Enabled → TLS required`——注意 `check` 能过，`run` 才炸。
+- REALITY 只在 TCP 系协议上有实现：tuic 带 reality 能通过 `check`，
+  `run` 时报 `unsupported usage for reality`；REALITY 也不能同时带证书（`certificate is unavailable in reality`）。
+- `_V2RayTransportOptions.Type` 的枚举只有 `http, ws, quic, grpc, httpupgrade`，
+  **kcp 在内核里根本不存在**（`unknown transport type: kcp`）。面板因此不再提供 kcp/quic；
+  库里已有的历史值在下发时被收敛成 `tcp`。
+
+三处都走同一张表：下发内核配置（`lib/agent/config.ts`）、渲染订阅（`lib/subscription/render.ts`）、
+建节点表单（`components/admin/node/node-create-dialog.tsx`，切换协议时自动收敛非法选项）。
+
+#### 证书
+
+`tlsMode = tls` 时，证书内容**直接内联**在下发的 `tls.certificate` / `tls.key` 数组里，
+不走文件路径：
+
+```jsonc
+"tls": {
+  "enabled": true,
+  "server_name": "a.example.com",
+  "alpn": ["h2", "http/1.1"],
+  "certificate": ["-----BEGIN CERTIFICATE-----\n…"],
+  "key": ["-----BEGIN PRIVATE KEY-----\n…"]
+}
+```
+
+原因：Agent 侧的 `internal/cache.SaveCertificates` 没有任何调用点（证书从未落盘），
+而且 `sparrow-agent.service` 的 `ReadWritePaths` 里也没有 `/etc/sparrow`。
+下发路径只会让内核报 `missing certificate`。sing-box 的 `InboundTLSOptions` 同时支持内联与路径两种写法。
+
+节点没绑定证书时，面板下发 `insecure: true`（`certificate`/`key` 都为空 + insecure 时内核会自动生成自签证书），
+订阅侧同步带上 `skip-cert-verify` / `insecure` / `allowInsecure`，保证至少能连上。
+
+QUIC 系协议（hysteria2/tuic）的 ALPN 由协议自己定（h3），面板不替它指定。
+
+#### 内核配置里的入站用户
+
+面板下发的 `config.inbounds[0].users` 只包含 **sing-box 认识的字段**，多余的字段会被内核
+直接拒绝（`json: unknown field "email"`），导致 Agent 保留旧配置、内核根本没起来：
+
+| 协议 | users 条目字段 |
+|---|---|
+| vless | `name` / `uuid` / `flow`（可选） |
+| vmess | `name` / `uuid` |
+| trojan、hysteria2、shadowsocks | `name` / `password`（shadowsocks 的加密方法在 inbound 顶层 `method`） |
+| tuic | `name` / `uuid` / `password` |
+
+`name` 填用户的邮箱（同一邮箱开多个订阅时追加 `#<uid>` 后缀区分）。sing-box 服务端把
+`users[].name` 当作用户标识回填到 `metadata.User`，Agent 再按这个名字反查面板 uid。
+
+凭据（uuid / password）由「订阅 token + 节点 id」派生，与订阅里下发给客户端的完全是同一份
+（见 `lib/subscription/credentials.ts`）——两边算法不一致的话，客户端拿到的凭据在节点上会被内核拒绝。
+
+`rules.users` 里的 `email → uid` 映射由 Agent 侧 `core.BindUsers(kernel, resp.Rules.Users)`
+在应用配置前注入（内核配置里没有 uid 字段，这层映射只能靠面板下发）。
+
+#### REALITY
+
+`tlsMode = reality` 时，面板下发：
+
+```jsonc
+"tls": {
+  "enabled": true,
+  "server_name": "www.example.com",
+  "reality": {
+    "enabled": true,
+    "handshake": { "server": "www.example.com", "server_port": 443 },
+    "private_key": "<base64url 的 32 字节私钥>",
+    "short_id": "<16 位 hex>"
+  }
+}
+```
+
+- `private_key`：X25519 私钥原始 32 字节的 base64url 编码，面板生成后用 MASTER_KEY 加密落库
+  （`nodes.reality_private_key`），下发时解密。sing-box 会拒绝解码后不是 32 字节的 key。
+- `short_id`：两端都按 hex 解码，解码后最长 8 字节。
+- `server_name` 必填：sing-box 把它放进证书允许名单，同时它也是 REALITY 的握手伪装目标；
+  节点没填时面板用 `DEFAULT_REALITY_SERVER` 兜底。
+- 公钥写进订阅（`reality-opts.public-key` / `reality.public_key`），客户端拿它加密握手。
+
+
 ### 6.4 流量上报
 
 ```jsonc

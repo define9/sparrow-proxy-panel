@@ -218,6 +218,17 @@ Agent 把内核的 per-user 计数（按 email 标签）映射为面板的 `uid`
 - 面板在配置里给每个用户分配稳定的 `email: u_<uuid>` 标签，Agent 直接以该标签上报
 - 面板维护 `email → subscription_id` 映射（来自订阅下发配置）
 
+**实现细节**：sing-box 的 `users` 结构里没有 uid 字段（内核会拒绝未知字段），内核只把
+`users[].name` 当作用户标识回填到 `metadata.User`。所以这层映射只能靠面板下发的
+`rules.users`：
+
+```
+拿到配置 → core.BindUsers(kernel, resp.Rules.Users)  // 注入 email → uid 映射
+        → kernel.Apply(config)                        // 再让内核应用配置
+```
+
+`BindUsers` 在 `internal/core/core.go`，内核不支持该能力时返回 false（不影响主流程）。
+
 ## 9. 自更新
 
 ```

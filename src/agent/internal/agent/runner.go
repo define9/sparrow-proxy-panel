@@ -494,6 +494,10 @@ func (r *Runner) applyConfig(ctx context.Context, resp *model.ConfigResponse) er
 			"hint", "把 config.yaml 的 core.type 改成面板值后重启，或用面板「升级内核」下发命令",
 		)
 	}
+	// 先绑定「内核用户标签 → 面板 uid」的映射，再应用配置。
+	// 内核配置里只带 name（sing-box 不认 email/uid 字段），所以流量归因
+	// 完全依赖这里注入的 rules.users。
+	core.BindUsers(r.kernel, resp.Rules.Users)
 	if err := r.kernel.Apply(ctx, resp.Config); err != nil {
 		return err
 	}

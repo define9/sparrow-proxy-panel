@@ -29,6 +29,12 @@ import {
 } from '@/components/ui/select'
 import { CommandCopyRow } from '@/components/admin/node/command-copy-row'
 import {
+  availableNetworks,
+  availableTlsModes,
+  normalizeNetwork,
+  normalizeTlsMode
+} from '@/lib/agent/protocol-capabilities'
+import {
   buildInstallCommand,
   buildRegisterCommand,
   createNode,
@@ -47,12 +53,18 @@ const PROTOCOLS: Array<AdminNode['protocol']> = [
   'tuic'
 ]
 
-const NETWORKS: Array<AdminNode['network']> = ['tcp', 'ws', 'grpc', 'http', 'kcp', 'quic']
-
-const TLS_MODES: Array<AdminNode['tlsMode']> = ['none', 'tls', 'reality']
-
 /** 默认接入端口；TLS 场景下 443 是唯一合理的选择 */
 const DEFAULT_PORT = 443
+
+/** 协议说明：提示哪些组合内核不支持，避免建完节点起不来 */
+const PROTOCOL_HINTS: Record<AdminNode['protocol'], string> = {
+  vless: '支持 TCP / WS / gRPC / HTTP，可选无、TLS 或 REALITY。',
+  vmess: '支持 TCP / WS / gRPC / HTTP，可选无、TLS 或 REALITY。',
+  trojan: '支持 TCP / WS / gRPC / HTTP，可选无、TLS 或 REALITY。',
+  shadowsocks: '内核不支持 TLS 与传输层，只能用 TCP + 无 TLS。',
+  hysteria2: '走 QUIC，必须开启 TLS，且不支持传输层。',
+  tuic: '走 QUIC，必须开启 TLS，且不支持 REALITY 与传输层。'
+}
 
 interface NodeCreateDialogProps {
   open: boolean
@@ -74,9 +86,21 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
   const [protocol, setProtocol] = useState<AdminNode['protocol']>('vless')
   const [network, setNetwork] = useState<AdminNode['network']>('tcp')
   const [tlsMode, setTlsMode] = useState<AdminNode['tlsMode']>('tls')
+  const [realityServer, setRealityServer] = useState('')
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [issued, setIssued] = useState<{ name: string; token: string } | null>(null)
+
+  // 协议决定能选哪些传输层/TLS（shadowsocks 无 TLS、QUIC 系强制 TLS 且无传输层…）
+  const networks = availableNetworks(protocol)
+  const tlsModes = availableTlsModes(protocol)
+
+  /** 切协议时把已经选中的非法组合收敛掉 */
+  function handleProtocolChange(value: AdminNode['protocol']) {
+    setProtocol(value)
+    setNetwork((current) => normalizeNetwork(value, current))
+    setTlsMode((current) => normalizeTlsMode(value, current))
+  }
 
   const mutation = useMutation({
     mutationFn: (input: NodeInput) => createNode(input),
@@ -97,6 +121,7 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
     setProtocol('vless')
     setNetwork('tcp')
     setTlsMode('tls')
+    setRealityServer('')
     setAdvancedOpen(false)
     setErrors({})
     setIssued(null)
@@ -120,6 +145,10 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
       protocol,
       network,
       tlsMode,
+      // REALITY 的伪装目标：填了就用它，不填由面板填默认域名
+      ...(tlsMode === 'reality' && realityServer.trim()
+        ? { realityServer: realityServer.trim() }
+        : {}),
       trafficRate: 1,
       status: 'offline'
     })
@@ -208,7 +237,7 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
                 <FieldLabel htmlFor="node-protocol">协议</FieldLabel>
                 <Select
                   value={protocol}
-                  onValueChange={(value) => setProtocol(value as AdminNode['protocol'])}
+                  onValueChange={(value) => handleProtocolChange(value as AdminNode['protocol'])}
                 >
                   <SelectTrigger id="node-protocol" className="w-full">
                     <SelectValue />
@@ -221,6 +250,7 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
                     ))}
                   </SelectContent>
                 </Select>
+                <p className="text-xs text-muted-foreground">{PROTOCOL_HINTS[protocol]}</p>
               </Field>
 
               <Field>
@@ -260,12 +290,13 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
                       <Select
                         value={network}
                         onValueChange={(value) => setNetwork(value as AdminNode['network'])}
+                        disabled={networks.length <= 1}
                       >
                         <SelectTrigger id="node-network" className="w-full">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {NETWORKS.map((item) => (
+                          {networks.map((item) => (
                             <SelectItem key={item} value={item}>
                               {item.toUpperCase()}
                             </SelectItem>
@@ -278,12 +309,13 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
                       <Select
                         value={tlsMode}
                         onValueChange={(value) => setTlsMode(value as AdminNode['tlsMode'])}
+                        disabled={tlsModes.length <= 1}
                       >
                         <SelectTrigger id="node-tls" className="w-full">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {TLS_MODES.map((item) => (
+                          {tlsModes.map((item) => (
                             <SelectItem key={item} value={item}>
                               {item === 'none' ? '无' : item.toUpperCase()}
                             </SelectItem>
@@ -292,6 +324,26 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
                       </Select>
                     </Field>
                   </div>
+                  {tlsMode === 'reality' ? (
+                    <Field>
+                      <FieldLabel htmlFor="node-reality-server">REALITY 伪装目标</FieldLabel>
+                      <Input
+                        id="node-reality-server"
+                        value={realityServer}
+                        onChange={(event) => setRealityServer(event.target.value)}
+                        placeholder="如 www.microsoft.com"
+                        aria-invalid={Boolean(errors.realityServer)}
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        握手时伪装成这个域名。留空则用面板默认域名。密钥对由面板自动生成，私钥加密保存。
+                      </p>
+                    </Field>
+                  ) : null}
+                  {tlsMode === 'tls' ? (
+                    <p className="text-xs text-muted-foreground">
+                      未绑定证书时内核会自动生成自签证书，客户端订阅里会带上跳过证书校验。
+                    </p>
+                  ) : null}
                   <p className="text-xs text-muted-foreground">
                     接入端口固定为 {DEFAULT_PORT}。
                   </p>

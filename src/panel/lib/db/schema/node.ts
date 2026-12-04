@@ -63,6 +63,8 @@ export const nodes = pgTable(
     allowInsecure: boolean('allow_insecure').notNull().default(false),
     realityPublicKey: text('reality_public_key'),
     realityShortId: text('reality_short_id'),
+    /** REALITY 私钥，用 MASTER_KEY 加密后落库（v1$<sha256>$<iv>$<tag>$<cipher>） */
+    realityPrivateKey: text('reality_private_key'),
     fingerprint: text('fingerprint'),
     certificateId: uuid('certificate_id').references(() => nodeCertificates.id, {
       onDelete: 'set null'

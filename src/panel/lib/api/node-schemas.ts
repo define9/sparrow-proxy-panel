@@ -15,10 +15,17 @@ export const nodeUpdateSchema = z.object({
   protocol: z.enum(['vless', 'vmess', 'trojan', 'shadowsocks', 'hysteria2', 'tuic']).optional(),
   host: z.string().trim().min(1, '请填写域名或 IP').optional(),
   port: z.coerce.number().int().min(1).max(65535).optional(),
-  network: z.enum(['tcp', 'ws', 'grpc', 'http', 'kcp', 'quic']).optional(),
+  network: z.enum(['tcp', 'ws', 'grpc', 'http']).optional(),
   tlsMode: z.enum(['none', 'tls', 'reality']).optional(),
   sni: z.string().nullable().optional(),
   path: z.string().nullable().optional(),
+  /**
+   * REALITY 伪装目标（SNI）。填了就同时改节点的 sni，
+   * 因为 sing-box 的 tls.server_name 与握手目标用的是同一个值。
+   */
+  realityServer: z.string().trim().min(1).optional(),
+  /** 重新生成 REALITY 密钥对（旧密钥立即失效） */
+  rotateRealityKey: z.boolean().optional(),
   trafficRate: z.coerce.number().min(0).optional(),
   status: z.enum(['online', 'offline', 'maintenance']).optional(),
   priority: z.coerce.number().int().optional(),

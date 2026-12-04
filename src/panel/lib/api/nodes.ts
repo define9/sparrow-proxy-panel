@@ -16,6 +16,12 @@ export interface AdminNode {
   tlsMode: 'none' | 'tls' | 'reality'
   sni: string | null
   path: string | null
+  /** REALITY 伪装目标（SNI）；只有 tlsMode='reality' 时有意义 */
+  realityServer: string | null
+  /** REALITY 公钥（写进订阅给客户端）；私钥永不下发 */
+  realityPublicKey: string | null
+  /** REALITY short id（hex） */
+  realityShortId: string | null
   rate: number
   trafficRate: string
   status: 'online' | 'offline' | 'maintenance'
@@ -103,9 +109,16 @@ export interface NodeInput {
   port: number
   network: AdminNode['network']
   tlsMode: AdminNode['tlsMode']
+  /** REALITY 伪装目标（SNI）；不填则用节点的对外域名 */
+  realityServer?: string
   trafficRate?: number
   status?: AdminNode['status']
   remark?: string
+}
+
+export interface NodeUpdateInput extends Partial<NodeInput> {
+  /** 重新生成 REALITY 密钥对（旧密钥立即失效） */
+  rotateRealityKey?: boolean
 }
 
 export interface NodeGroupInput {
@@ -148,7 +161,7 @@ export function createNode(input: NodeInput) {
   })
 }
 
-export function updateNode(id: string, input: Partial<NodeInput>) {
+export function updateNode(id: string, input: NodeUpdateInput) {
   return apiFetch<AdminNode>(`/api/v1/admin/nodes/${id}`, { method: 'PATCH', body: input })
 }
 

@@ -13,6 +13,14 @@ import type {
   nodeUpdateSchema
 } from '@/lib/api/node-schemas'
 import type { nodeInputSchema } from '@/lib/api/schemas'
+import { describeCombinationError } from '@/lib/agent/protocol-capabilities'
+import {
+  DEFAULT_REALITY_SERVER,
+  generateRealityKeypair,
+  generateRealityShortId,
+  normalizeRealityServerName,
+  sealRealityPrivateKey
+} from '@/lib/agent/reality'
 import { createRegistrationToken } from '@/lib/agent/secret'
 import { db } from '@/lib/db'
 import {
@@ -215,6 +223,17 @@ export async function createNode(
     throw new ApiError(409, 'NODE_DUPLICATED', '该地址与端口已被其他节点占用', { field: 'host' })
   }
 
+  // REALITY 节点要一对 X25519 密钥：公钥写进订阅给客户端，私钥加密后落库。
+  const reality = input.tlsMode === 'reality' ? generateRealityKeypair() : null
+  // REALITY 的伪装目标要和服务端一致，所以 sni 必须有值（没有就用默认值），
+  // 客户端订阅里的 servername 也取这个值。
+  const sni =
+    input.tlsMode === 'reality'
+      ? (normalizeRealityServerName(input.realityServer) ??
+        normalizeRealityServerName(input.sni) ??
+        DEFAULT_REALITY_SERVER)
+      : (input.sni ?? null)
+
   const [node] = await db
     .insert(nodes)
     .values({
@@ -225,11 +244,18 @@ export async function createNode(
       port: input.port,
       network: input.network,
       tlsMode: input.tlsMode,
-      sni: input.sni ?? null,
+      sni,
       path: input.path ?? null,
       trafficRate: input.trafficRate.toFixed(2),
       status: input.status,
-      remark: input.remark ?? null
+      remark: input.remark ?? null,
+      ...(reality
+        ? {
+            realityPublicKey: reality.publicKey,
+            realityPrivateKey: sealRealityPrivateKey(reality.privateKey),
+            realityShortId: generateRealityShortId()
+          }
+        : {})
     })
     .returning()
 
@@ -254,8 +280,30 @@ export async function updateNode(
 ): Promise<AdminNodeRecord> {
   assertUuid(id, 'NODE_NOT_FOUND', '节点不存在')
 
-  const [existing] = await db.select({ id: nodes.id }).from(nodes).where(eq(nodes.id, id)).limit(1)
+  const [existing] = await db
+    .select({
+      id: nodes.id,
+      protocol: nodes.protocol,
+      network: nodes.network,
+      tlsMode: nodes.tlsMode,
+      realityPublicKey: nodes.realityPublicKey,
+      sni: nodes.sni
+    })
+    .from(nodes)
+    .where(eq(nodes.id, id))
+    .limit(1)
   if (!existing) throw new ApiError(404, 'NODE_NOT_FOUND', '节点不存在')
+
+  // 合并出改完之后的组合，先过一遍协议能力矩阵：
+  // patch 只给部分字段时没法在 schema 里判（改完才知道协议是什么），所以在这里兜住。
+  const combinationError = describeCombinationError(
+    patch.protocol ?? existing.protocol,
+    patch.network ?? existing.network,
+    patch.tlsMode ?? existing.tlsMode
+  )
+  if (combinationError) {
+    throw new ApiError(422, 'NODE_COMBINATION_INVALID', combinationError, { field: 'protocol' })
+  }
 
   if (patch.groupId) {
     const [group] = await db
@@ -267,6 +315,39 @@ export async function updateNode(
       throw new ApiError(422, 'NODE_GROUP_NOT_FOUND', '节点组不存在', { field: 'groupId' })
     }
   }
+
+  // REALITY：换伪装目标 = 改 sni；轮换密钥 = 重新生成一对并让旧密钥失效。
+  const realityKeypair = patch.rotateRealityKey ? generateRealityKeypair() : null
+  const realityServer = normalizeRealityServerName(patch.realityServer)
+  // 切到 REALITY 但还没密钥时补一对，否则内核会因为空私钥起不来。
+  const needRealityKeypair =
+    !realityKeypair &&
+    (patch.tlsMode === 'reality' || realityServer !== undefined) &&
+    !existing.realityPublicKey
+  const effectiveKeypair = realityKeypair ?? (needRealityKeypair ? generateRealityKeypair() : null)
+  // 切到 REALITY 但没给伪装目标时，用默认域名兜底：
+  // sing-box 的 tls.server_name 是必填的，缺了内核直接起不来。
+  // 优先级：显式 realityServer > patch.sni > 已有 sni > 默认域名。
+  const needDefaultSni =
+    patch.tlsMode === 'reality' &&
+    realityServer === undefined &&
+    patch.sni === undefined &&
+    !existing.sni
+  const effectiveSni = needDefaultSni ? DEFAULT_REALITY_SERVER : undefined
+
+  // 这些字段会体现在下发给 Agent 的内核配置里，变了就得升配置版本，
+  // 否则 Agent 拿到的 X-Config-Version 和面板一致，会直接 304 继续用旧配置。
+  const configAffecting =
+    effectiveKeypair !== null ||
+    realityServer !== undefined ||
+    effectiveSni !== undefined ||
+    patch.tlsMode !== undefined ||
+    patch.sni !== undefined ||
+    patch.protocol !== undefined ||
+    patch.network !== undefined ||
+    patch.path !== undefined ||
+    patch.host !== undefined ||
+    patch.port !== undefined
 
   const [node] = await db
     .update(nodes)
@@ -280,12 +361,26 @@ export async function updateNode(
       ...(patch.tlsMode !== undefined && { tlsMode: patch.tlsMode }),
       ...(patch.sni !== undefined && { sni: patch.sni }),
       ...(patch.path !== undefined && { path: patch.path }),
+      ...(realityServer !== undefined && { sni: realityServer }),
+      ...(effectiveSni !== undefined && { sni: effectiveSni }),
+      ...(effectiveKeypair
+        ? {
+            realityPublicKey: effectiveKeypair.publicKey,
+            realityPrivateKey: sealRealityPrivateKey(effectiveKeypair.privateKey),
+            realityShortId: generateRealityShortId()
+          }
+        : {}),
       ...(patch.trafficRate !== undefined && { trafficRate: patch.trafficRate.toFixed(2) }),
       ...(patch.status !== undefined && { status: patch.status }),
       ...(patch.priority !== undefined && { priority: patch.priority }),
       ...(patch.weight !== undefined && { weight: patch.weight }),
       ...(patch.sort !== undefined && { sort: patch.sort }),
       ...(patch.remark !== undefined && { remark: patch.remark }),
+      // 密钥/伪装目标变了就升一次配置版本：Agent 拿到的 X-Config-Version
+      // 和面板一致时会直接 304，不升版本它就一直用旧配置（新私钥不生效）。
+      ...(configAffecting && {
+        configVersion: sql`${nodes.configVersion} + 1`
+      }),
       updatedAt: new Date()
     })
     .where(eq(nodes.id, id))

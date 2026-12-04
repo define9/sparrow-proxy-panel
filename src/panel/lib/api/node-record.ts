@@ -19,6 +19,12 @@ export interface AdminNodeRecord {
   tlsMode: NodeRow['tlsMode']
   sni: string | null
   path: string | null
+  /** REALITY 伪装目标（SNI）；只有 tlsMode='reality' 时有意义 */
+  realityServer: string | null
+  /** REALITY 公钥（写进订阅给客户端）；私钥永不下发 */
+  realityPublicKey: string | null
+  /** REALITY short id（hex） */
+  realityShortId: string | null
   rate: number
   trafficRate: string
   status: NodeRow['status']
@@ -59,6 +65,9 @@ export function toAdminNode(
     tlsMode: node.tlsMode,
     sni: node.sni,
     path: node.path,
+    realityServer: node.sni ?? node.host,
+    realityPublicKey: node.realityPublicKey,
+    realityShortId: node.realityShortId,
     rate: Number(node.trafficRate),
     trafficRate: node.trafficRate,
     status: node.status,

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { describeCombinationError } from '@/lib/agent/protocol-capabilities'
 
 export const loginSchema = z.object({
   email: z.string().email('请输入合法邮箱'),
@@ -92,21 +93,31 @@ export const trafficRangeSchema = z.object({
   range: z.enum(['7d', '30d', '90d']).default('30d')
 })
 
-export const nodeInputSchema = z.object({
-  name: z.string().min(1, '请填写节点名称'),
-  groupId: z.string().uuid('请选择节点组'),
-  protocol: z.enum(['vless', 'vmess', 'trojan', 'shadowsocks', 'hysteria2', 'tuic']),
-  /** 对外接入域名/IP；留空则由 Agent 注册时按来源 IP 自动回填 */
-  host: z.string().trim().min(1, '请填写域名或 IP').optional(),
-  port: z.coerce.number().int().min(1).max(65535),
-  network: z.enum(['tcp', 'ws', 'grpc', 'http', 'kcp', 'quic']).default('tcp'),
-  tlsMode: z.enum(['none', 'tls', 'reality']).default('tls'),
-  sni: z.string().optional(),
-  path: z.string().optional(),
-  trafficRate: z.coerce.number().min(0).default(1),
-  status: z.enum(['online', 'offline', 'maintenance']).default('offline'),
-  remark: z.string().optional()
-})
+export const nodeInputSchema = z
+  .object({
+    name: z.string().min(1, '请填写节点名称'),
+    groupId: z.string().uuid('请选择节点组'),
+    protocol: z.enum(['vless', 'vmess', 'trojan', 'shadowsocks', 'hysteria2', 'tuic']),
+    /** 对外接入域名/IP；留空则由 Agent 注册时按来源 IP 自动回填 */
+    host: z.string().trim().min(1, '请填写域名或 IP').optional(),
+    port: z.coerce.number().int().min(1).max(65535),
+    network: z.enum(['tcp', 'ws', 'grpc', 'http']).default('tcp'),
+    tlsMode: z.enum(['none', 'tls', 'reality']).default('tls'),
+    sni: z.string().optional(),
+    path: z.string().optional(),
+    /** REALITY 伪装目标（SNI）；不填则用节点的对外域名 */
+    realityServer: z.string().trim().min(1).optional(),
+    trafficRate: z.coerce.number().min(0).default(1),
+    status: z.enum(['online', 'offline', 'maintenance']).default('offline'),
+    remark: z.string().optional()
+  })
+  // 协议能力矩阵：shadowsocks 不支持 TLS/传输层，QUIC 系必须 TLS 且不支持传输层，
+  // REALITY 只在 vless/vmess/trojan 上可用。组合非法时直接拒绝，别让内核起不来。
+  .superRefine((value, ctx) => {
+    const reason = describeCombinationError(value.protocol, value.network, value.tlsMode)
+    if (!reason) return
+    ctx.addIssue({ code: 'custom', message: reason, path: ['protocol'] })
+  })
 
 export const couponInputSchema = z.object({
   code: z.string().min(3, '请填写优惠码'),

@@ -1,0 +1,1 @@
+ALTER TABLE "nodes" ADD COLUMN "reality_private_key" text;

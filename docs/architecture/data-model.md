@@ -208,6 +208,7 @@ id pk, name varchar(64), sort int, region varchar(64), remark text
 | alpn | text[] | |
 | allow_insecure | bool | |
 | reality_public_key / reality_short_id / reality_spider_x | varchar | REALITY 参数 |
+| reality_private_key | text | REALITY 私钥，用 MASTER_KEY 加密后落库（`v1$<sha256>$<iv>$<tag>$<cipher>`） |
 | fingerprint | varchar | utls fingerprint |
 | public_key / private_key | text | 私钥加密存储 |
 | certificate_id | uuid → node_certificates | |
