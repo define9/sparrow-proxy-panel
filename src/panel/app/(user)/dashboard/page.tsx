@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
+import { CopyButton } from '@/components/common/copy-button'
 import { DataTable } from '@/components/common/data-table'
 import { EmptyState } from '@/components/common/empty-state'
 import { ErrorState } from '@/components/common/error-state'
@@ -30,7 +31,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton'
 import { apiFetch, queryKeys } from '@/lib/api/client'
 import type { OverviewData } from '@/lib/api/types'
-import { orderTotal } from '@/lib/billing'
+import {
+  SUBSCRIPTION_FORMATS,
+  orderTotal,
+  subscriptionUrl,
+  type SubscriptionFormat
+} from '@/lib/billing'
 import { formatBytes, formatDate, formatDay, formatMoney } from '@/lib/format'
 
 const orderColumns: ColumnDef<Order, unknown>[] = [
@@ -94,6 +100,29 @@ const shortcuts = [
     icon: Activity
   }
 ]
+
+function SubscriptionFormatRow({
+  token,
+  format,
+  label,
+  hint
+}: {
+  token: string
+  format: SubscriptionFormat
+  label: string
+  hint: string
+}) {
+  const url = subscriptionUrl(token, format)
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 px-3 py-2">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-sm font-medium">{label}</span>
+        <span className="text-xs text-muted-foreground">{hint}</span>
+      </div>
+      <CopyButton value={url} label="复制链接" className="shrink-0" />
+    </div>
+  )
+}
 
 function DashboardSkeleton() {
   return (
@@ -183,6 +212,49 @@ export default function DashboardPage() {
               icon={Wallet}
             />
           </div>
+
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex flex-col gap-1">
+                  <CardTitle>订阅链接</CardTitle>
+                  <CardDescription>
+                    按客户端选择格式后复制导入；需要扫码请到「我的订阅」。
+                  </CardDescription>
+                </div>
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/dashboard/subscriptions">
+                    我的订阅
+                    <ArrowUpRight data-icon aria-hidden="true" />
+                  </Link>
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-2">
+              {subscription ? (
+                SUBSCRIPTION_FORMATS.map((item) => (
+                  <SubscriptionFormatRow
+                    key={item.value}
+                    token={subscription.token}
+                    format={item.value}
+                    label={item.label}
+                    hint={item.hint}
+                  />
+                ))
+              ) : (
+                <EmptyState
+                  icon={Rss}
+                  title="还没有订阅"
+                  description="购买套餐并完成支付后，订阅链接会自动生成。"
+                  action={
+                    <Button asChild>
+                      <Link href="/dashboard/plans">去选购</Link>
+                    </Button>
+                  }
+                />
+              )}
+            </CardContent>
+          </Card>
 
           <div className="grid gap-4 xl:grid-cols-3">
             <Card className="xl:col-span-2">

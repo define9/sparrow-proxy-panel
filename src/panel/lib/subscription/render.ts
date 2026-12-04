@@ -177,6 +177,9 @@ function clashProxy(subscription: RenderSubscription, node: RenderNode): string[
   return lines
 }
 
+/** Clash 的固定分组名；规则行与 proxy-groups 必须用同一个。 */
+const CLASH_GROUP = '节点选择'
+
 function renderClash(subscription: RenderSubscription, nodes: RenderNode[]): string {
   const names = nodes.map(displayName)
   const lines: string[] = [
@@ -197,11 +200,13 @@ function renderClash(subscription: RenderSubscription, nodes: RenderNode[]): str
   }
 
   lines.push('proxy-groups:')
-  lines.push(`  - name: ${yamlString('节点选择')}`)
+  lines.push(`  - name: ${yamlString(CLASH_GROUP)}`)
   lines.push('    type: select')
   lines.push(`    proxies: [${[...names, 'DIRECT'].map(yamlString).join(', ')}]`)
   lines.push('rules:')
-  lines.push(`  - MATCH,${yamlString('节点选择')}`)
+  // 规则是一整行逗号分隔的普通标量，写成 MATCH,"节点选择" 会让引号成为策略名的一部分，
+  // Clash 内核会报 proxy ["节点选择"] not found。
+  lines.push(`  - MATCH,${CLASH_GROUP}`)
 
   return `${lines.join('\n')}\n`
 }
