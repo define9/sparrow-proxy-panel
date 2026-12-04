@@ -84,7 +84,7 @@
 └── ...             特殊路径见 §5
 ```
 
-### 1.1 已实现清单（77 个 handler，与本表逐条核对）
+### 1.1 已实现清单（89 个 handler，与本表逐条核对）
 
 | 域 | 已实现 |
 |---|---|
@@ -296,10 +296,31 @@ METHOD \n PATH \n TIMESTAMP \n NONCE \n SHA256(body)
 | `GET /api/v1/public/core/download/{kind}/{version}/{platform}` | 内核二进制中转下载；只放行清单里出现过的三元组（白名单），流式转发上游，响应头带 `x-sparrow-sha256` |
 
 订阅输出要点：
-- 返回体为纯文本（`text/plain; charset=utf-8` 或 `application/yaml`）
-- `Cache-Control: private, max-age=60`
-- 支持 `If-None-Match` → 304
-- 命中限流：同一 token 1 分钟内最多 10 次，超限返回 429
+- 返回体为纯文本（`content-type: text/plain; charset=utf-8`）
+- 格式解析顺序：`?format=` → 旧链接的 `?target=` → `Accept` 头 → 默认 `clash`
+  - `clash`：`clash` / `clash-meta` / `yaml` / `meta`
+  - `v2ray`：`v2ray` / `v2rayng` / `vmess` / `xray`
+  - `singbox`：`singbox` / `sing-box` / `sing_box` / `json`
+- `content-disposition` 的文件名用站点名（中文走 RFC 5987 `filename*`，ASCII 兜底 `subscription`），
+  扩展名依次为 `yaml` / `txt` / `json`
+- `Cache-Control: private, max-age=60`；`ETag` 由「订阅 id + 格式 + 已用流量 + 状态 + 到期时间 + 节点数」拼成，
+  命中 `If-None-Match` 返回 304
+- 附带 `subscription-userinfo` 与 `profile-update-interval: 24`
+- 订阅不可用（过期/超量/暂停）时返回 200 + 纯文本说明，客户端不会当成网络错误
+- 目前**没有按 token 限流**（旧文档写的 429 限流未实现）
+
+输出内容（`src/panel/lib/subscription/rules.ts`）：
+
+| 格式 | 结构 |
+|---|---|
+| `clash` | `proxies` + 10 个 `proxy-groups`：节点选择 / 自动选择（`url-test`，gstatic 204，300s，tolerance 50）/ AI 服务 / 流媒体 / 电报 / 哔哩哔哩 / 苹果服务 / 微软服务 / 国内直连 / 广告拦截，规则以 `- MATCH,节点选择` 收尾 |
+| `singbox` | `dns.servers` 用 1.12+ 新格式 `{type: "https", tag, server}`；同名 selector / urltest / 分服务出站；`route.rules` 的 `final` 指向节点选择 |
+| `v2ray` | 只输出 vless / vmess / trojan / shadowsocks（hysteria2 / tuic 没有 v2ray 出站格式），`streamSettings` 按协议能力矩阵收口 |
+
+规则**全部内联**域名后缀与 CIDR，不引用远程 `rule_set`：实测拉不到 `raw.githubusercontent.com`
+时 sing-box 会 `WARN … initialize rule-set take too much time` 后 `FATAL start service`，
+整份配置起不来。sing-box 1.12 起也移除了 geosite / geoip 内置库，所以「国内直连」在
+sing-box 侧只覆盖内网网段，CN 分流只在 Clash 输出里生效（`GEOSITE,cn` + `GEOIP,CN`）。
 
 ---
 

@@ -20,7 +20,7 @@
 | 5 | [architecture/tech-stack.md](architecture/tech-stack.md) | 选型与版本（含"为什么不选"） |
 | 6 | [architecture/monorepo-layout.md](architecture/monorepo-layout.md) | **ADR-0001：为什么 monorepo**、目录、依赖方向 |
 | 7 | [architecture/data-model.md](architecture/data-model.md) | 表结构、索引、迁移策略 |
-| 8 | [architecture/api-design.md](architecture/api-design.md) | 接口分层、四套鉴权、Agent 协议、错误码、限流 |
+| 8 | [architecture/api-design.md](architecture/api-design.md) | 接口分层、四套鉴权、Agent 协议、错误码、协议能力矩阵、订阅输出 |
 | 9 | [architecture/plugin-system.md](architecture/plugin-system.md) | manifest、hook、插件定时任务、git URL 安装、支付渠道 |
 | 10 | [architecture/notify-providers.md](architecture/notify-providers.md) | 邮件 provider 抽象：Resend / 本地日志、密钥脱敏、测试发送 |
 | 11 | [architecture/agent-cli.md](architecture/agent-cli.md) | Agent 实现状态、配置、运行循环、自更新、离线容错 |

@@ -42,7 +42,7 @@
 ┌───────┴───────────────────────────────────────────────────────────────┐
 │  Agent CLI（Go，单静态二进制）× N 节点                                 │
 │  ├─ 注册 / 心跳 / 拉配置 / 上报流量 / 事件                              │
-│  ├─ 内核管理：Xray / sing-box 进程守护、统计读取、热重载                │
+│  ├─ 内核管理：Xray / sing-box 进程守护、统计读取、配置变更重启           │
 │  ├─ 自更新（下载 → 验签 → 原子替换 → 回滚）                            │
 │  └─ 离线容错：本地缓存最后一次配置，面板不可达时继续服务                │
 └───────────────────────────────────────────────────────────────────────┘
@@ -98,14 +98,17 @@ Agent 上报 ──► 进程内存累加（Map<uid, {up, down}>）
 
 | 任务 | 频率 | 职责 |
 |---|---|---|
-| `traffic:flush` | 30s | 内存计数 → 日汇总表 → 更新订阅已用流量 |
-| `traffic:rollup` | 1 h | 小时 → 日 → 月汇总（配合分区裁剪） |
-| `subscription:expire` | 10 min | 到期订阅下线、订单过期关闭 |
-| `node:health` | 1 min | 心跳超时判定，标记节点离线 |
-| `node:sync` | 5 min | 向在线节点下发配置版本变更 |
-| `plugin:sync` | 1 h | 三方插件源拉取、校验、升级 |
-| `plugin:schedule` | 1 min | 扫 `plugin_jobs` 到期任务，交执行器（见 [plugin-system §5](plugin-system.md)） |
-| `log:prune` | 1 d | 日志分区裁剪、过期 token 清理 |
+| `traffic:flush` | 30s | 内存计数 → 日汇总表 → 更新订阅已用流量 | ✅ 已实现 |
+| `subscription:expire` | 10 min | 到期订阅下线、订单过期关闭 | ✅ 已实现 |
+| `node:health` | 1 min | 心跳超时判定，标记节点离线 | ✅ 已实现 |
+| `traffic:rollup` | 1 h | 小时 → 日 → 月汇总（配合分区裁剪） | ⬜ 未实现 |
+| `node:sync` | 5 min | 向在线节点下发配置版本变更 | ⬜ 未实现（改配置时直接升 `configVersion`，Agent 下次心跳自取） |
+| `plugin:sync` | 1 h | 三方插件源拉取、校验、升级 | ⬜ 未实现 |
+| `plugin:schedule` | 1 min | 扫 `plugin_jobs` 到期任务，交执行器（见 [plugin-system §5](plugin-system.md)） | ⬜ 未实现 |
+| `log:prune` | 1 d | 日志分区裁剪、过期 token 清理 | ⬜ 未实现 |
+
+实际注册的任务只有前三个，代码里 `JobName` 是字面量联合类型
+（`src/panel/lib/jobs/types.ts`），加任务必须改这里。
 
 每个任务执行前 `pg_try_advisory_lock(task_name)`，拿不到锁直接跳过——单副本时等价于无锁，多副本时天然去重。
 

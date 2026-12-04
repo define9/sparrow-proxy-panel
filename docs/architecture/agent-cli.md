@@ -47,12 +47,13 @@ curl .../agent/install.sh | sudo sh -s -- --url <面板> --token <令牌>
 | 注册 / 心跳 / 配置轮询 / 流量上报 / 命令长轮询 | ✅ | `internal/agent` |
 | 状态持久化（seq / configVersion / backlog，原子写） | ✅ | `internal/agent/state.go` |
 | 累计值 → 增量、失败 backlog 合并重发 | ✅ | `internal/traffic` |
-| 内核抽象与进程管理（sing-box / xray） | ✅ | `internal/core` |
-| sing-box 统计（Clash API `/connections`） | ✅ 未真机联调 | `internal/core/singbox.go` |
+| 内核抽象与进程管理（sing-box / xray） | ✅ 真机验证 | `internal/core` |
+| 内核启动探活 + 失败原因上报（`coreError`） | ✅ 真机验证 | `internal/core/process.go` |
+| sing-box 统计（Clash API `/connections`） | ⚠️ 只能拿到全局总量，**拿不到 per-user** | `internal/core/singbox.go` |
 | xray 统计（`xray api statsquery`） | ✅ 未真机联调 | `internal/core/xray.go` |
-| 离线缓存（最后一份配置 + 证书） | ✅ 包级实现 | `internal/cache` |
-| 自更新（sha256 + ed25519 + 回滚） | ✅ | `internal/update` |
-| systemd 单元 / 安装脚本 / 发布脚本 | ✅ 交付未真机验证 | `deploy/`、`scripts/` |
+| 离线缓存（最后一份配置 + 证书） | ⚠️ 包已实现但**没有调用点** | `internal/cache` |
+| 自更新（sha256 + ed25519 + 回滚） | ✅ 真机验证（0.2.0-rc.2 → 0.3.0） | `internal/update` |
+| systemd 单元 / 安装脚本 / 发布脚本 | ✅ 真机验证 | `deploy/`、`scripts/` |
 | 面板侧命令下发 `/api/v1/agent/commands` | ✅ | `src/panel/app/api/v1/agent/commands/` |
 
 约定与面板保持一致的两处**易错点**：
@@ -178,49 +179,64 @@ sparrow-agent version
 ```
 启动
  ├─ 加载配置（校验；缺 node_id 则进入 register 流程）
- ├─ 初始化本地缓存（读 /var/lib/sparrow-agent/cache.json）
  ├─ 启动内核（若已安装且配置存在；否则等待首次下发）
  └─ 主循环（每个 tick 并行推进）：
-      ├─ 心跳 goroutine      每 30s  → POST /agent/heartbeat
+      ├─ 心跳 goroutine      每 30s  → POST /agent/heartbeat（含 CPU/内存/磁盘/流量、内核存活）
       ├─ 配置轮询 goroutine  每 300s → GET /agent/config（带版本号，304 跳过）
-      │                        └─ 版本变化 → 渲染落盘 → 校验 → 应用内核 → 回执
+      │                        └─ 版本变化 → 校验 → 备份 → 应用内核 → 等 1.5s 探活 → 失败带 coreError 上报
       ├─ 流量采集 goroutine  每 30s  → 读内核统计 → 差值 → 本地聚合 → POST /agent/traffic
       └─ 命令长轮询 goroutine 25s   → GET /agent/commands → 执行 → POST ack
 ```
 
 关键设计：
 
-- **每个 goroutine 独立退避重连**，互不阻塞；一个失败不影响其他
-- **流量差值语义**：Agent 维护"上次上报值"，只上报增量；重启后从内核统计绝对值做差（内核统计持久化在 `/var/lib`）
-- **本地聚合缓冲**：上报失败时增量进本地文件队列（环形，最多 5000 条），恢复后补报，`seq` 保证幂等
+- **每个 goroutine 独立退避重连**，互不阻塞；失败退避 1s → 2s → … → 上限 5 分钟
+- **流量差值语义**：Agent 维护"上次上报值"，只上报增量；内核重启后基线必须 Reset，否则增量会算成负数或重复
+- **本地缓冲**：上报失败时增量进内存 backlog 并随 state 落盘，恢复后合并重发，`seq` 保证幂等
 - **优雅退出**：收到 SIGTERM → 停止拉取 → 刷一次流量 → 停内核 → 退出（`timeout 30s`）
 
 ## 7. 配置下发与应用
 
-面板下发的是**完整内核配置**（JSON），Agent 只做本地参数注入：
+面板下发的是**完整内核配置**（JSON），Agent 不再往配置里注入任何本机参数
+（监听端口、证书内容都在面板渲染时定好）：
 
 ```
-下发配置 → 写入临时文件 → JSON 校验 → 注入本机参数（监听端口、证书路径、本机 IP）→ 备份旧配置
-        → 调用内核 reload API（sing-box Clash API / Xray gRPC）→ 失败则回滚旧配置并上报事件
+收到配置 → 为空则报错 → 内核类型不一致只 warn
+        → core.BindUsers(kernel, rules.users)   // 注入 email → uid 映射（流量归因用）
+        → 写临时文件 → rename → 内核 check（sing-box `check -c` / xray `run -test -c`）
+        → 校验失败：回滚旧配置，返回「配置校验失败」
+        → 校验通过：重启内核进程 → 等 1.5 秒探活
+        → 探活失败：**不回滚**，把内核输出记下来随下次心跳的 coreError 上报
 ```
 
-`reload` 失败时：保留旧配置继续服务，同时上报 `config_apply_failed` 事件，Agent 侧进入退避重试（30s、1m、5m）。
+为什么启动失败不回滚：端口占用、证书无效这类问题回滚也修不好，只有管理员改面板配置才行。
+把新配置留在盘上，改完端口后 Agent 下次心跳拉到新版本就会自愈。
+
+`check` 只查语法，端口占用 / 缺证书 / tuic+REALITY 这类问题只有 `run` 才会暴露 ——
+所以必须靠探活，而不是只看校验结果。
 
 ## 8. 流量统计
 
-| 内核 | 统计来源 |
-|---|---|
-| sing-box | Clash API `/traffic` + `/connections`（需开启 `experimental.clash_api`） |
-| Xray | gRPC `stats.query`（`stats: true` + `api` 配置） |
+| 内核 | 统计来源 | 现状 |
+|---|---|---|
+| sing-box | Clash API `/connections`（需 `experimental.clash_api`）+ `/traffic` 兜底 | ⚠️ 拿不到 per-user，见下 |
+| Xray | gRPC `stats.query`（`stats: true` + `api` 配置） | 已实现，未真机联调 |
 
-Agent 把内核的 per-user 计数（按 email 标签）映射为面板的 `uid`：
+**sing-box 这条链路目前拿不到 per-user 数据**：`/connections` 返回的 `metadata` 里只有
+`network / type / sourceIP / destinationIP / sourcePort / destinationPort / host / dnsMode / processPath`，
+**没有 `user` / `email`**（`experimental/clashapi/connections.go` 的 `connectionObject.MarshalJSON`
+根本不输出这两个字段）。Agent 的 `Stats()` 按 `metadata.user` 归并，于是永远归并出 0 条，
+退化成 `/traffic` 全局速率按用户占比分摊，而占比同样来自这个空集合 → 最终上报 0 条。
+真机实测：`traffic_logs` 为空，「已用流量」恒为 0。
 
-- 面板在配置里给每个用户分配稳定的 `email: u_<uuid>` 标签，Agent 直接以该标签上报
-- 面板维护 `email → subscription_id` 映射（来自订阅下发配置）
+解法是启用 sing-box 的 `experimental.v2ray_api.stats`（配 `users: [...]`），它按
+`user>>>email>>>traffic>>>uplink` 计数，但需要 gRPC 查询，Agent 目前没有 gRPC 依赖 —— 属于待办
+（见 [roadmap](../roadmap.md) 风险登记）。
 
-**实现细节**：sing-box 的 `users` 结构里没有 uid 字段（内核会拒绝未知字段），内核只把
-`users[].name` 当作用户标识回填到 `metadata.User`。所以这层映射只能靠面板下发的
-`rules.users`：
+**已有的映射机制**（xray 侧可用）：
+
+- 面板在 `rules.users` 里下发 `{email, uid}`，`email` 就是用户邮箱（同一邮箱多订阅时加 `#<uid>` 后缀）
+- Agent 把内核计数里的用户标识（sing-box 的 `users[].name`、xray 的 `user>>>{email}`）映射回 `uid` 上报
 
 ```
 拿到配置 → core.BindUsers(kernel, resp.Rules.Users)  // 注入 email → uid 映射
@@ -338,9 +354,12 @@ Agent 侧安装流程（`internal/coreinstall`）：
 | 能力 | 说明 |
 |---|---|
 | 结构化日志 | `log/slog` JSON 输出到 stdout（systemd journal）与文件（自动轮转） |
-| 本地 metrics | `http://127.0.0.1:9090/metrics`（Prometheus 文本格式）：心跳成功率、上报延迟、配置版本、内核存活、流量速率 |
-| 健康检查 | `GET /healthz` → `{"ok":true,"core":"alive","panel":"connected"}` |
-| 面板侧可见 | 面板管理端展示节点在线状态、版本、延迟（心跳 RTT）、最近错误 |
+| 本地端点 | 只在设置了 `SPARROW_METRICS_ADDR`（如 `127.0.0.1:9095`）时才起 HTTP 服务：`/healthz` 返回 `{"ok":true,"at":"<RFC3339>"}`，`/metrics` 把 `Runner.Status()` 平铺成 `sparrow_agent_<key> <value>` |
+| 健康检查 | `sparrow-agent doctor` 做四项：配置文件 / 内核二进制 / 内核是否在跑 / 面板连通 |
+| 面板侧可见 | 节点在线状态、Agent 版本、内核版本、CPU / 内存 / 磁盘 / 网络、在线人数，以及内核启动失败时的 `coreError` 原文 |
+
+> 注意：`/metrics` 不是标准 Prometheus 计数器（没有 `# HELP` / `# TYPE`，也没有心跳成功率这类聚合指标），
+> 只适合人肉 `curl` 看当前状态。端口别选 `9090`——那是 sing-box 的 Clash API。
 
 ## 11. systemd 单元
 

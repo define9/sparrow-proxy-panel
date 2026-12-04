@@ -118,28 +118,40 @@ Agent 每 30s 上报 per-user 流量 → 进程内计数器累加
 
 ### 4.4 设备数限制
 
-设备数限制由**节点侧**执行（内核的 `policy` / sing-box 的 `user` 数量限制）实现：
+设备数（`plans.device_limit` / `subscriptions.device_limit`）目前**只是展示字段，没有任何强制**：
+面板会把它写进订阅信息接口，但 agent 下发配置里没有对应约束，内核也不会拒绝多余连接。
 
-- 面板下发规则时带上 `deviceLimit`
-- Agent 侧内核维护并发连接数，超出即拒绝新连接
-- 用户端「踢下线」= 面板下发命令 → Agent 重置该用户的连接 → 内核释放名额
-
-> 若内核层面难以精确实现"同时在线设备数"，退化为"最大并发连接数"，并在 UI 上明确说明口径。
+> 目标做法是由节点侧执行：面板下发规则时带上 `deviceLimit`，Agent 统计每用户并发连接数，
+> 超出即拒绝新连接；「踢下线」= 面板下发命令 → Agent 重置该用户连接。
+> 现状与差距见 [roadmap](../roadmap.md)。
 
 ## 5. 节点接入流程
 
 ```
-管理员在后台创建节点
- → 填写协议参数（域名、端口、证书、REALITY 等）
- → 面板生成节点配置（config_version + 1）
- → 生成一次性注册 token
- → 管理员在节点执行：sparrow-agent register --url ... --token ...
+管理员在后台「节点管理 → 新建节点」
+ → 选协议 + 传输 + TLS 模式（选项按协议能力矩阵联动过滤）
+ → 端口默认 443，可改；REALITY 时填伪装目标域名
+ → 面板生成 REALITY 密钥对（私钥加密落库）、写配置（config_version = 0）
+ → 生成一次性注册 token（24 小时有效，用一次作废）
+ → 弹窗给两步命令：
+     ① 装 Agent 与内核（不需要令牌）
+     ② register --url ... --token ... && systemctl restart
  → Agent 注册成功，拿到 node_id + node_secret，写入本地配置
  → Agent 心跳上线，面板节点状态变「在线」
- → Agent 拉取配置 → 应用内核 → 开始承载流量
+ → Agent 拉取配置 → 校验 → 应用内核 → 等 1.5 秒探活 → 开始承载流量
 ```
 
-节点参数变更（域名/端口/证书）→ 面板 `config_version` 递增 → Agent 下次轮询（≤5 分钟）拉取新配置并热重载，无需重启 Agent。
+协议能力矩阵决定可选组合：vless / vmess / trojan 可用任意传输与 `none|tls|reality`；
+shadowsocks 只能 `tcp` + 无 TLS；hysteria2 / tuic 必须开 TLS、不能用传输层和 REALITY。
+非法组合在建节点时就被拒绝，历史非法数据在生成配置时自动收敛。
+
+**端口冲突**：面板与节点同机时 443 必然被面板的 Caddy 占用，内核会以
+`bind: address already in use` 起不来。面板节点详情会把这条内核输出（`coreError`）直接显示出来，
+把「接入端口」改成 8443 之类并放行云安全组即可，约 30 秒自愈。
+
+节点参数变更（协议/传输/端口/证书/REALITY 密钥）→ 面板 `config_version` 递增 →
+Agent 下次轮询（默认 5 分钟）拉新配置 → **重启内核进程**（不是热重载）→ 1.5 秒探活 →
+失败则把内核输出随心跳上报，不回滚配置。
 
 ## 6. 管理员操作流程
 

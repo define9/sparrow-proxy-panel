@@ -329,7 +329,30 @@ curl -fsSL -o /dev/null -w '%{http_code}\n' https://你的域名/agent/install.s
 
 ### 7.2 在节点上安装
 
-面板「节点管理 → 新建节点」拿到一次性注册令牌，然后：
+面板「节点管理 → 新建节点」后点页头「安装 Agent」，会弹出一个两步引导（只有复制按钮）：
+
+**第 1 步：装 Agent 与内核**（不需要令牌，随时可跑，重复跑等于升级）
+
+```bash
+curl -fsSL https://你的域名/agent/install.sh | sudo sh -s -- --url https://你的域名 --no-register --no-start
+```
+
+**第 2 步：注册到面板**（用一次性令牌，24 小时内有效，用一次即作废）
+
+```bash
+sudo sparrow-agent register --url https://你的域名 --token <一次性令牌> && sudo systemctl restart sparrow-agent
+```
+
+> 为什么拆两步：安装不需要令牌，可以在拿到令牌前先跑；`--no-start` 是因为未注册的
+> Agent 每 5 秒会报一次「尚未注册」并无限重启，装完先不启动更干净。
+> 末尾的 `restart` 不能省 —— `register` 只写配置文件，服务不重启不会重新加载凭据。
+
+**端口**：默认接入端口 443。**面板与节点同机时 443 一定被面板的 Caddy 占着**，
+内核会以 `bind: address already in use` 起不来（面板节点详情会直接显示这条 `coreError`）。
+此时在节点详情页把「接入端口」改成 8443 之类，并确认云厂商安全组放行该端口（ufw 未启用也没用，
+安全组是前置的）。改完约 30 秒 Agent 拉到新配置自愈。
+
+如果要顺序安装（旧版单命令，仍可用）：
 
 ```bash
 curl -fsSL https://你的域名/agent/install.sh | sudo sh -s -- \
@@ -377,7 +400,7 @@ sudo sparrow-agent core install         # 手动装/升级（--if-missing 跳过
 
 ```bash
 # 开发机：发布新版本（见 7.1）——不需要碰面板
-VERSION=0.2.1 TAG=agent/v0.2.1 sh scripts/release.sh --upload
+VERSION=0.3.0 TAG=agent/v0.3.0 sh scripts/release.sh --upload
 docker compose restart panel    # 可选：让面板缓存立刻刷新，否则等 10 分钟
 
 # 每个节点（幂等，会先停服务再替换）

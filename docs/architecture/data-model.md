@@ -196,45 +196,51 @@ id pk, name varchar(64), sort int, region varchar(64), remark text
 | name | varchar(128) | |
 | group_id | uuid → node_groups | |
 | protocol | enum(vless, vmess, trojan, shadowsocks, hysteria2, tuic) | |
-| host | varchar(255) | 对外域名/IP |
-| port | int | 对外端口 |
-| server_port | int | 实际监听端口（与对外不同则填） |
-| network | enum(tcp, ws, grpc, http, kcp, quic) | |
+| host | varchar(255) | 对外域名/IP；**可空**（注册时按来源 IP 自动回填，私网/保留段留 NULL 且不进订阅） |
+| port | int | 客户端连接端口（也是内核 `listen_port`，除非填了 `server_port`） |
+| server_port | int | 保留字段：真实监听端口。**目前无处可设、全项目未使用**，留作「Caddy 按 SNI 分流到本机其它端口」的入口 |
+| network | enum(tcp, ws, grpc, http, kcp, quic) | 库里保留 kcp/quic 兼容历史数据；应用层只用 tcp/ws/grpc/http（见 [api-design §6.3](architecture/api-design.md)） |
 | path / host_header | varchar | 传输参数 |
-| method / flow / password / uuid | varchar | 协议参数 |
-| security | varchar | vmess security / ss method |
+| method / flow | varchar | ss 加密方式 / vless flow |
+| security | varchar | vmess security |
 | tls_mode | enum(none, tls, reality) | |
-| sni / server_name | varchar | |
+| sni | varchar | REALITY 伪装目标 / TLS server_name |
 | alpn | text[] | |
 | allow_insecure | bool | |
-| reality_public_key / reality_short_id / reality_spider_x | varchar | REALITY 参数 |
+| reality_public_key / reality_short_id | varchar | REALITY 公钥与短 ID（公钥进订阅） |
 | reality_private_key | text | REALITY 私钥，用 MASTER_KEY 加密后落库（`v1$<sha256>$<iv>$<tag>$<cipher>`） |
 | fingerprint | varchar | utls fingerprint |
-| public_key / private_key | text | 私钥加密存储 |
-| certificate_id | uuid → node_certificates | |
+| certificate_id | uuid → node_certificates | 绑定的证书；证书内容直接内联进内核配置，不再落盘 |
 | extra | jsonb | 协议特有参数 |
 | traffic_rate | numeric(5,2) | 计费倍率，默认 1.0 |
 | priority / weight | int | 负载均衡优先级与权重 |
-| status | enum(online, offline, maintenance) | 管理侧状态 |
+| status | enum(online, offline, maintenance) | 管理侧状态（Agent 心跳会改写 online/offline） |
 | is_relay | bool | 中转节点 |
+| agent_secret_hash | text | Agent 密钥（加密）；为空表示还没注册 |
+| agent_version / core | varchar | 上报的 Agent 版本 / 内核类型 |
+| config_version | int | 配置版本，Agent 靠它判断要不要重拉 |
 | sort / remark | int / text | |
 | last_seen_at | timestamptz | 最近心跳 |
+| created_at / updated_at | timestamptz | |
+
+> 用户侧凭据（uuid / password）**不落库**：由「订阅 token + 节点 id」用 FNV 派生
+> （`src/panel/lib/subscription/credentials.ts`），入站 users 与客户端订阅必须用同一份算法，否则内核拒绝。
 
 索引：`group_id`、`status`、`(status, sort)`、`host`
 
 ### node_certificates
 
-id pk, name, type enum(generic, custom), cert text, key text (加密), issuer, not_before, not_after, source enum(acme, manual), acme_config jsonb
+id pk, name, type, cert text, key text (加密), issuer, not_before, not_after, source (default `manual`), created_at
 
 ### node_heartbeats（每节点一行，高频覆盖）
 
-node_id pk, status enum(online, offline, degraded), cpu numeric(5,2), memory numeric(5,2), disk numeric(5,2), net_rx bigint, net_tx bigint, online_users int, agent_version, core_version, reported_at timestamptz
+node_id pk, status text, cpu numeric(5,2), memory numeric(5,2), disk numeric(5,2), net_rx numeric(20,0), net_tx numeric(20,0), online_users int, agent_version, core_version, **core_error text**, reported_at timestamptz
 
-> 该表只保留最新值（UPSERT），历史指标按需保留到 `traffic_logs`，或对接 Prometheus。
-
-### node_configs（下发配置缓存）
-
-node_id pk, version bigint, config jsonb, rendered_at timestamptz
+> `core_error` 是内核最近一次启动/运行失败时自己的输出（剥掉 ANSI、截最后 4KB），
+> 只在 `status = offline` 时有值，节点详情页直接展示。
+>
+> 该表只保留最新值（UPSERT）；配置本身不落库——面板每次按需渲染，
+> 靠 `config_version` + Agent 的 `X-Config-Version` 走 304。
 
 ### agent_commands（下行命令队列）
 
@@ -362,16 +368,18 @@ id pk, name, type enum(url, git, marketplace), url text, enabled bool, last_sync
 users ─┬─ orders ─── plans ─── plan_node_groups ─── node_groups ─── nodes
        │                            │                                    │
        ├─ subscriptions ────────────┘                                    ├─ node_heartbeats
-       │      └─ subscription_node_groups                                 ├─ node_configs
-       │                                                                    ├─ agent_commands
-       ├─ personal_access_tokens                                          └─ agent_events
+       │      └─ subscription_node_groups                                 ├─ agent_commands
+       │                                                                  ├─ agent_events
+       ├─ personal_access_tokens                                          └─ node_certificates
        ├─ sessions
-       └─ traffic_daily ─── traffic_logs(分区)
+       ├─ traffic_daily ─── traffic_logs(分区)
+       └─ traffic_daily_node
 
 plugins ─┬─ plugin_events
          ├─ plugin_jobs ─── plugin_job_runs
          └─ plugin_sources
-settings / announcements / audit_logs / login_logs / task_runs / webhooks
+roles / coupons / payment_records / settings / announcements / audit_logs /
+login_logs / task_runs / system_counters
 ```
 
 ## 9. 迁移策略
