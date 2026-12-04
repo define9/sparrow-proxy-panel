@@ -4,7 +4,12 @@ package model
 
 import "encoding/json"
 
-const Version = "0.1.0"
+// Version 是 Agent 自报的版本号，会随心跳与注册请求上报给面板。
+//
+// 必须是变量而不是常量：发布时由 Makefile 通过
+// -X 'sparrow/agent/internal/model.Version=<版本>' 注入真实版本，
+// 这里的默认值只用于 `go run` 与本地调试。
+var Version = "0.1.0"
 
 /* ---------------- 注册 ---------------- */
 

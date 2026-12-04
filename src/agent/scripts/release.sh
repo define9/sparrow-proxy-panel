@@ -82,7 +82,8 @@ fi
 
 echo "==> 版本 ${VERSION}（tag ${TAG}，通道 ${CHANNEL}，source ${SOURCE}）"
 echo "==> 交叉编译（make cross）"
-make cross
+# 必须把 VERSION 传给 make：版本号靠 -X 注入二进制，否则 Agent 自报 0.1.0。
+make cross VERSION="$VERSION"
 
 DEST="$OUT_DIR/$VERSION"
 mkdir -p "$DEST"

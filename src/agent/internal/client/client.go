@@ -28,7 +28,9 @@ const (
 	pathCommands  = "/api/v1/agent/commands"
 
 	// userAgent 必须出现在每一个请求上，面板据此统计 Agent 版本分布。
-	userAgent = "sparrow-agent/" + model.Version
+	// 不能写成常量：model.Version 是变量（发布时由 ldflags 注入），
+	// 常量拼接会在编译期把本地默认值烧进二进制。
+	userAgentPrefix = "sparrow-agent/"
 
 	// CodeTimestampSkew 是面板返回的「时间偏差过大」错误码。
 	CodeTimestampSkew = "AGENT_TIMESTAMP_SKEW"
@@ -248,7 +250,7 @@ func (c *Client) send(ctx context.Context, method, pathname, pathWithQuery strin
 		return nil, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("User-Agent", userAgentPrefix+model.Version)
 
 	for k, v := range extra {
 		req.Header.Set(k, v)

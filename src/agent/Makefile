@@ -1,7 +1,8 @@
 BINARY := sparrow-agent
 PKG := ./cmd/sparrow-agent
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-LDFLAGS := -s -w
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null | sed 's|^agent/||; s|^v||' || echo dev)
+# 版本号必须注入二进制，否则 Agent 心跳永远自报 model.Version 的默认值。
+LDFLAGS := -s -w -X 'sparrow/agent/internal/model.Version=$(VERSION)'
 
 .PHONY: build test vet fmt lint run clean cross test-install
 

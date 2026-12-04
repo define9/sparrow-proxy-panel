@@ -362,6 +362,12 @@ Base：`/api/v1/agent`，全部需要 HMAC 签名。
 }
 ```
 
+`cpu`/`memory`/`disk` 是百分比（0-100）。Agent 在 Linux 上直接读 `/proc/stat`、
+`/proc/meminfo` 和根分区 `statfs`，`netRx`/`netTx` 取 `/proc/net/dev` 各网卡
+（排除回环）的开机累计字节数。CPU 需要两次采样求差，因此进程启动后的第一次心跳
+上报 0，之后每次心跳给出上一个心跳周期内的平均占用。非 Linux 平台（本地开发机）
+这些字段恒为 0。
+
 响应：
 
 ```jsonc

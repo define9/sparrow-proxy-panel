@@ -21,6 +21,7 @@ import (
 	"sparrow/agent/internal/core"
 	"sparrow/agent/internal/coreinstall"
 	"sparrow/agent/internal/model"
+	"sparrow/agent/internal/sysinfo"
 	"sparrow/agent/internal/traffic"
 	"sparrow/agent/internal/update"
 )
@@ -417,8 +418,15 @@ func (r *Runner) withBackoff(ctx context.Context, name string, loop func(context
 /* ---------------- 各循环的单次执行 ---------------- */
 
 func (r *Runner) heartbeatTick(ctx context.Context) error {
+	sample := sysinfo.Sample()
+
 	req := model.HeartbeatRequest{
 		Status:       "online",
+		CPU:          sample.CPU,
+		Memory:       sample.Memory,
+		Disk:         sample.Disk,
+		NetRx:        sample.NetRx,
+		NetTx:        sample.NetTx,
 		OnlineUsers:  0,
 		AgentVersion: model.Version,
 		Core:         r.kernel.Name(),

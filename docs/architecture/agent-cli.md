@@ -276,7 +276,19 @@ Agent 把内核的 per-user 计数（按 email 标签）映射为面板的 `uid`
 - 相关环境变量：`AGENT_RELEASE_REPO`（默认 `define9/sparrow-proxy-panel`）、
   `AGENT_RELEASE_TTL`（秒）、`GITHUB_TOKEN`（可选，仅用于提高 GitHub 限额）
 
-### 9.2 内核管理（由 Agent 安装与升级）
+### 9.2 版本号来源
+
+Agent 自报的版本号来自 `internal/model.Version`，发布时由 Makefile 注入：
+
+```bash
+make cross VERSION=0.2.0        # LDFLAGS 带 -X 'sparrow/agent/internal/model.Version=0.2.0'
+sh scripts/release.sh --upload  # 内部就是 make cross VERSION="$VERSION"
+```
+
+所以**不能用 `go build` 直接产发布物**——不注入的话二进制自报包里写的默认值，
+面板「Agent 版本」列会一直停在旧版本号。
+
+### 9.3 内核管理（由 Agent 安装与升级）
 
 内核（sing-box / Xray-core）由 Agent 自己装，**不打包进 Agent 二进制或面板镜像**。
 面板同样只做「元信息代理 + 下载中转」：
