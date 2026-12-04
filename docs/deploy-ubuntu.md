@@ -7,6 +7,8 @@
 | `deploy/bootstrap.sh` | 服务器（远端推送执行） | **只装环境**：Docker + compose 插件 + git；swap / ufw 可选 |
 | `deploy/up.sh` | 服务器（仓库目录内） | **只起服务**：生成 `.env` → `docker compose up -d --build` |
 
+另有 `deploy/update.sh`（仓库目录内）：**只管升级** —— `git pull` → 备份数据库 → 重建 → 等健康。
+
 Node、PostgreSQL、Caddy 全部在容器里，宿主机不用装。
 
 ---
@@ -102,9 +104,23 @@ docker compose restart panel      # 重启
 ./up.sh --down                    # 停止（数据在 volume）
 ./up.sh --no-build                # 改了 .env 后生效
 
-# 升级
-cd /opt/sparrow/app && git pull && ./deploy/up.sh
+# 升级（推荐：自动备份 + 迁移检查）
+./update.sh
 ```
+
+`update.sh` 会依次做：`git pull --ff-only` → 备份数据库到 `/var/backups/sparrow/` →
+`docker compose up -d --build`（`migrate` 容器自动跑新迁移，失败则 panel 不启动）→
+等 panel healthy → 打印迁移日志与容器状态。
+
+```bash
+./update.sh --help                # 全部参数
+./update.sh --no-backup           # 跳过备份（不建议）
+./update.sh --no-build            # 只重启，不重建（改了 .env 时用）
+./update.sh --force               # 没有新提交也强制重建
+```
+
+回滚：`git checkout <上一个 commit> && ./update.sh --force`（数据库迁移一般不可逆，
+需要的话用升级时生成的备份 `pg_restore` 恢复）。
 
 备份（每天 3 点，保留 14 天）：
 
@@ -363,6 +379,8 @@ curl -fsSL https://你的域名/agent/install.sh | sudo sh -s -- --url https://�
 | 登录后又跳回登录页 | `NEXT_PUBLIC_SITE_URL` 与实际域名不一致 |
 | 构建时进程被杀 | 内存不足：`bash bootstrap.sh --swap` 后重跑 `./up.sh` |
 | 构建报 `ERR_PNPM_IGNORED_BUILDS` | 依赖的安装脚本被 pnpm 拦了；Dockerfile 已改为 `--ignore-scripts` + 定向 `pnpm rebuild`，升级代码后重跑 `./up.sh` |
-| 改了配置但构建行为没变 | 服务器代码没更新：`./up.sh --pull`（或 `cd .. && sudo git pull`）后再构建 |
+| 改了配置但构建行为没变 | 服务器代码没更新：`./update.sh`（或 `./up.sh --pull`）后再构建 |
+| 升级时报「代码有本地改动」 | 服务器上有人改过代码，先 `cd .. && git status` 看清楚，提交或 stash 后再升级 |
+| 升级时备份失败 | 备份目录不可写：`sudo mkdir -p /var/backups/sparrow && sudo chown $USER /var/backups/sparrow`，或设 `SPARROW_BACKUP_DIR` 指向可写目录 |
 | 重启机器后没起来 | `sudo systemctl enable docker`（compose 服务已设 `restart: unless-stopped`） |
 | 节点一直离线 | 节点上 `sparrow-agent doctor`；面板看节点是否已注册 |
