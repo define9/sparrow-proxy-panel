@@ -13,6 +13,7 @@ import {
 import { ApiError } from '@/lib/api/response'
 import type { agentHeartbeatSchema, agentRegisterSchema, agentTrafficSchema } from '@/lib/api/node-schemas'
 import { MIN_AGENT_VERSION, resolveUids } from '@/lib/agent/config'
+import { cleanCoreError } from '@/lib/agent/core-error'
 import { normalizePublicIp } from '@/lib/agent/source-ip'
 import { generateNodeSecret, sealSecret } from '@/lib/agent/secret'
 import { getMaxSeq, rememberSeq } from '@/lib/agent/traffic'
@@ -123,7 +124,7 @@ export async function recordHeartbeat(
   const reportedAt = input.reportedAt ? new Date(input.reportedAt) : new Date()
   const safeReportedAt = Number.isNaN(reportedAt.getTime()) ? new Date() : reportedAt
   // 内核正常时 Agent 不带这个字段，落库时清空，避免上一次失败的原因一直挂着。
-  const coreError = input.coreError?.trim() ? input.coreError.trim() : null
+  const coreError = input.coreError?.trim() ? cleanCoreError(input.coreError) : null
 
   await db
     .insert(nodeHeartbeats)
