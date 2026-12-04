@@ -128,7 +128,7 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
   // 一次性令牌只下发一次，命令太长也不适合在弹窗里铺开 → 只给复制按钮
   const panelOrigin = siteOrigin()
   const registerCommand = issued ? buildRegisterCommand(panelOrigin, issued.token) : ''
-  const installCommand = issued ? buildInstallCommand(panelOrigin, issued.token) : ''
+  const installCommand = buildInstallCommand(panelOrigin)
 
   return (
     <Dialog
@@ -155,14 +155,14 @@ export function NodeCreateDialog({ open, onOpenChange, onCreated }: NodeCreateDi
               <span className="font-mono font-medium">{issued.name}</span>
             </div>
             <CommandCopyRow
-              title="一键安装并接入"
-              description="新服务器用这条：装好 Agent 并自动完成注册"
+              title="第 1 步 · 安装 Agent 与内核"
+              description="装二进制与内核，暂不注册也不启动"
               value={installCommand}
               copyLabel="复制"
             />
             <CommandCopyRow
-              title="仅注册（已装好 Agent）"
-              description="节点上已有 sparrow-agent 时用这条"
+              title="第 2 步 · 注册到面板"
+              description="装好 Agent 后执行，用这个节点的一次性令牌换长期凭据"
               value={registerCommand}
               copyLabel="复制"
             />

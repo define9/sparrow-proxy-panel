@@ -361,8 +361,8 @@ export function NodeDetailSheet({ nodeId, open, onOpenChange, onSynced }: NodeDe
                 </h3>
                 {registerCommand ? (
                   <CommandCopyRow
-                    title="仅注册（已装好 Agent）"
-                    description="一次性令牌，24 小时内有效；注册成功后立即失效"
+                    title="注册到面板"
+                    description="一次性令牌，24 小时内有效；注册成功后立即失效，命令末尾会重启服务"
                     value={registerCommand}
                   />
                 ) : (

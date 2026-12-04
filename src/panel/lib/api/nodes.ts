@@ -204,17 +204,17 @@ export function deleteCertificate(id: string) {
   return apiFetch<void>(`/api/v1/admin/node-certificates/${id}`, { method: 'DELETE' })
 }
 
-/** 管理端展示用的注册命令 */
+/** 管理端展示用的注册命令：注册完成后顺手把服务拉起来，凭据才生效 */
 export function buildRegisterCommand(panelUrl: string, token: string) {
-  return `sparrow-agent register --url ${panelUrl} --token ${token}`
+  return `sudo sparrow-agent register --url ${panelUrl} --token ${token} && sudo systemctl restart sparrow-agent`
 }
 
 /**
- * 一键安装 + 注册命令（面板托管的 install.sh）。
+ * 安装 Agent 与内核的命令（面板托管的 install.sh）。
  *
- * install.sh 会装二进制、写配置（0600）并执行 register，
- * 所以它只需要面板地址和一次性令牌，不需要先手动装 sparrow-agent。
+ * 用 --no-register --no-start：安装和注册分成两步。此时还没拿到 node_secret，
+ * 服务起来也只会不停报「尚未注册」，所以先不启动；注册命令末尾会 restart 把它拉起。
  */
-export function buildInstallCommand(panelUrl: string, token: string) {
-  return `curl -fsSL ${panelUrl}/agent/install.sh | sudo sh -s -- --url ${panelUrl} --token ${token}`
+export function buildInstallCommand(panelUrl: string) {
+  return `curl -fsSL ${panelUrl}/agent/install.sh | sudo sh -s -- --url ${panelUrl} --no-register --no-start`
 }

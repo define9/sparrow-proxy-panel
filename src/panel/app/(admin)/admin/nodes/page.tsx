@@ -3,9 +3,8 @@
 import { useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ColumnDef } from '@tanstack/react-table'
-import { ChevronLeft, ChevronRight, Globe2, Plus, Search, Server, Terminal, Wifi, WifiOff } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Globe2, Plus, Search, Server, Wifi, WifiOff } from 'lucide-react'
 import { toast } from 'sonner'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -22,22 +21,14 @@ import { DataTable } from '@/components/common/data-table'
 import { PageHeader } from '@/components/common/page-header'
 import { StatCard } from '@/components/common/stat-card'
 import { StateBadge } from '@/components/common/state-badge'
-import { CommandCopyRow } from '@/components/admin/node/command-copy-row'
 import { NodeActions } from '@/components/admin/node/node-actions'
 import { NodeCreateDialog } from '@/components/admin/node/node-create-dialog'
 import { NodeDetailSheet } from '@/components/admin/node/node-detail-sheet'
+import { NodeInstallGuideDialog } from '@/components/admin/node/node-install-guide-dialog'
 import { SegmentedControl } from '@/components/admin/node/segmented-control'
 import { queryKeys } from '@/lib/api/client'
-import {
-  buildRegisterCommand,
-  deleteNode,
-  fetchNode,
-  fetchNodeGroups,
-  fetchNodes,
-  type AdminNode
-} from '@/lib/api/nodes'
+import { deleteNode, fetchNodeGroups, fetchNodes, type AdminNode } from '@/lib/api/nodes'
 import { formatRelative } from '@/lib/format'
-import { siteOrigin } from '@/lib/site-origin'
 
 type StatusFilter = 'all' | AdminNode['status']
 
@@ -64,7 +55,6 @@ export default function AdminNodesPage() {
   const [page, setPage] = useState(1)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
-  const [pendingNodeId, setPendingNodeId] = useState<string>('')
 
   const filters = {
     q: query.trim() || undefined,
@@ -93,24 +83,6 @@ export default function AdminNodesPage() {
   const nodeList = nodesQuery.data?.data ?? []
   const meta = nodesQuery.data?.meta
   const groupList = groupsQuery.data?.data ?? []
-
-  /** 还没接入 Agent 的节点：它们才有一次性注册令牌 */
-  const pendingNodes = useMemo(
-    () => (statsQuery.data?.data ?? []).filter((node) => !node.agentRegistered),
-    [statsQuery.data]
-  )
-
-  /** 选中节点的详情：registrationToken 只在未注册节点上存在 */
-  const pendingDetailQuery = useQuery({
-    queryKey: ['node', 'pending', pendingNodeId],
-    queryFn: () => fetchNode(pendingNodeId),
-    enabled: pendingNodeId !== ''
-  })
-
-  // 选中节点一旦注册成功，就不再展示令牌（statsQuery 刷新后它会从 pendingNodes 消失）
-  const pendingSelected = pendingNodes.some((node) => node.id === pendingNodeId)
-  const pendingToken = pendingSelected ? (pendingDetailQuery.data?.registrationToken ?? null) : null
-  const registerCommand = pendingToken ? buildRegisterCommand(siteOrigin(), pendingToken) : null
 
   const stats = useMemo(() => {
     const all = statsQuery.data?.data ?? []
@@ -266,59 +238,15 @@ export default function AdminNodesPage() {
         title="节点管理"
         description="管理代理节点的接入、协议参数与运行状态"
         actions={
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus data-icon="inline-start" />
-            新建节点
-          </Button>
+          <div className="flex items-center gap-2">
+            <NodeInstallGuideDialog />
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus data-icon="inline-start" />
+              新建节点
+            </Button>
+          </div>
         }
       />
-
-      <Alert className="border-info/30 bg-info/5">
-        <Terminal className="text-info" data-icon="inline-start" />
-        <AlertTitle>节点接入引导</AlertTitle>
-        <AlertDescription className="flex flex-col gap-2">
-          <span>
-            选一个尚未接入 Agent 的节点，复制命令到节点服务器执行；Agent 会自动拉取配置并在 30
-            秒内上线。
-          </span>
-
-          {pendingNodes.length === 0 ? (
-            <span className="text-xs text-muted-foreground">
-              当前没有待接入的节点。先「新建节点」，创建后即可复制接入命令。
-            </span>
-          ) : (
-            <>
-              <Select value={pendingNodeId} onValueChange={setPendingNodeId}>
-                <SelectTrigger className="w-full sm:w-72" aria-label="选择待接入的节点">
-                  <SelectValue placeholder="选择待接入的节点" />
-                </SelectTrigger>
-                <SelectContent>
-                  {pendingNodes.map((node) => (
-                    <SelectItem key={node.id} value={node.id}>
-                      {node.name}（{node.groupName} ·{' '}
-                      {node.host ? `${node.host}:${node.port}` : '待接入'}）
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              {pendingNodeId && !pendingToken ? (
-                <span className="text-xs text-muted-foreground">
-                  {pendingDetailQuery.isPending ? '正在获取一次性令牌…' : '该节点已注册，令牌已失效。'}
-                </span>
-              ) : null}
-
-              {registerCommand ? (
-                <CommandCopyRow
-                  title="仅注册（已装好 Agent）"
-                  description="节点上已有 sparrow-agent 时用这条；新服务器请回「新建节点」复制一键安装命令"
-                  value={registerCommand}
-                />
-              ) : null}
-            </>
-          )}
-        </AlertDescription>
-      </Alert>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="节点总数" value={String(stats.total)} icon={Server} hint="覆盖全部节点组" />
