@@ -1,41 +1,94 @@
-# Sparrow Proxy Panel
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="Sparrow Proxy Panel" width="100%">
+</p>
 
-自托管代理服务运营面板。**Panel** 负责售卖、配额、订阅与节点管控，**Agent** 部署在节点上拉取配置、守护内核并上报状态与流量。
+<p align="center">
+  <img src="https://img.shields.io/badge/Next.js-16-000?logo=next.js" alt="Next.js 16">
+  <img src="https://img.shields.io/badge/Go-1.24-00ADD8?logo=go&logoColor=white" alt="Go 1.24">
+  <img src="https://img.shields.io/badge/PostgreSQL-17-336791?logo=postgresql&logoColor=white" alt="PostgreSQL 17">
+  <img src="https://img.shields.io/badge/MCP-41_tools-2ea06b" alt="MCP 41 tools">
+</p>
+
+自托管代理服务运营面板。**Panel** 管售卖、配额、订阅与节点，**Agent** 装在节点上拉配置、守内核、报状态。
+
+<p align="center">
+  <img src="docs/assets/architecture.svg" alt="架构" width="100%">
+</p>
+
+## 两个亮点
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 1️⃣ 节点零配置，自动监控
+
+新节点上线只要**两条命令**，之后不用再登这台机器。
 
 ```
-┌──────────────── Panel（Next.js 16）────────────────┐
-│  用户端 9 页 · 管理端 13 页 · /api/v1（89 handler）  │
-│  订阅渲染（clash / v2ray / sing-box）· 定时任务      │
-└──────────┬────────────────────────────────┬────────┘
-           │ HMAC 签名（注册/心跳/配置/流量/命令）  │ 节点管理
-           ▼                                ▼
-   ┌─────────────── Agent（Go 1.24）───────────────┐
-   │  内核守护：sing-box / xray · 自动安装升级 · 自更新  │
-   │  配置应用：校验 → 重启进程 → 1.5s 探活 → 失败上报    │
-   └───────────────────────────────────────────────┘
+装 Agent → 注册 → 自动装内核 → 拉配置 → 起转发
+              ↓
+        30s 心跳上报（CPU/内存/流量/存活）
+              ↓
+     90s 无心跳 → 面板自动标离线、剔除订阅
+              ↓
+   改配置 → 下次心跳自动拉取 → 1.5s 探活
+              ↓
+   起不来？把内核原话报给面板（coreError）
 ```
-
-技术栈：Next.js 16（App Router）· React 19 · TypeScript · Tailwind 4 · shadcn/ui · Drizzle ORM · PostgreSQL 17 · Go 1.24
-
-## 解决什么痛点：节点部署
-
-面板本身没什么稀奇 —— 难的是**节点**。传统做法每加一台机器都要重复一遍手工活，加到第 5 台就开始出错：
 
 | 节点上的活 | 传统做法 | Sparrow |
 |---|---|---|
-| 装内核 | 手抄 sing-box / xray 安装命令，版本各凭记忆 | `install.sh` 按平台自动装，sha256 校验 |
-| 写配置 | 手改 JSON，字段错了内核直接 FATAL | 面板渲染，只下发能力矩阵内的组合 |
-| 证书 / REALITY 密钥 | 生成、落盘、分发、过期轮换 | 面板生成，私钥加密落库，证书**内联进配置**，节点不落盘 |
-| 加用户 / 改端口 | 登机器改文件、重启 | 面板点一下，Agent 30s 内拉走生效 |
-| 判断「是不是真活着」 | `systemctl status` 显示 running 就以为在线 | 重启后 1.5s 探活，失败把**内核自己的报错**上报（`coreError`） |
-| 升级内核 / Agent | 逐台下载替换，失败了回不去 | Agent 自更新：sha256 + ed25519 验签 + 原子替换 + 失败回滚 |
-| 面板挂了 | 节点跟着废 | 内核是独立进程，Agent 掉线**不影响转发** |
+| 装内核 | 手抄安装命令 | `install.sh` 按平台自动装，sha256 校验 |
+| 写配置 | 手改 JSON，错了直接 FATAL | 面板渲染，只下发能力矩阵内的组合 |
+| 证书 / REALITY | 生成、落盘、分发、轮换 | 面板生成，私钥加密落库，证书内联进配置 |
+| 加用户 / 改端口 | 登机器改文件重启 | 面板点一下，下次心跳生效 |
+| 判断是否真活着 | `systemctl status` 显示 running | 重启后 1.5s 探活，失败上报内核报错 |
+| 升级内核 / Agent | 逐台下载替换 | 面板下发命令，验签 + 失败回滚 |
 
-一句话：**节点侧零手工配置**。装 Agent 跑两条命令，之后节点的一切（配置、证书、端口、内核版本）都由面板推。
+</td>
+<td width="50%" valign="top">
+
+### 2️⃣ 用 Agent 运维（MCP）
+
+后台管理动作全部暴露成 **41 个 MCP 工具**，直接用自然语言让本地 Agent 干活：
+
+```
+› "新增一张元旦 8 折优惠券，10 张，1 月 3 日到期"
+
+✓ coupon_create
+  { code: NEWYEAR2027, type: percent,
+    value: 20, quota: 10 }
+```
+
+覆盖：优惠券 · 商品 · 订单 · 订阅 · 节点 · 证书 · 用户 · 统计 · 日志
+
+**刻意保守的设计**
+
+| 关注点 | 处理 |
+|---|---|
+| 凭据 | 独立 `spm_` Token，只存 sha256，可吊销、可设过期 |
+| 权限 | Token scopes ∩ 角色权限点，建议只勾必要域 |
+| 破坏性操作 | 删除/退款必须显式 `confirm: true` |
+| 追溯 | 写操作全落审计，标记 `via: mcp` + Token 名 |
+| 限流 | 单 Token 120 次/分钟 |
+
+```bash
+export SPARROW_MCP_TOKEN=spm_xxx
+opencode mcp add sparrow-panel --global \
+  --url https://panel.example.com/api/v1/mcp \
+  --header 'Authorization: Bearer {env:SPARROW_MCP_TOKEN}'
+```
+
+不暴露：插件安装、支付密钥、权限维护、站点初始化、登录注册。
+
+</td>
+</tr>
+</table>
 
 ## 最精简部署
 
-### 面板（1 台，2 分钟 + 构建 3~8 分钟）
+### 面板（1 台）
 
 宿主机只需要 Docker —— 数据库、应用、HTTPS 全在容器里。
 
@@ -68,26 +121,14 @@ curl -fsSL https://panel.example.com/agent/install.sh | sudo sh -s -- --url http
 sudo sparrow-agent register --url https://panel.example.com --token <令牌> && sudo systemctl restart sparrow-agent
 ```
 
-装完就不用再登这台机器了。之后：
-
-- **改配置 / 端口 / 证书** → 面板点，Agent 约 30s 自愈
-- **升内核 / Agent** → 面板下发命令，或 Agent 自己更新
-- **看状态** → 节点详情页；内核起不来会直接显示内核的原话
-
 ⚠️ **面板与节点同机时 443 一定被面板的 Caddy 占着**，内核会 `bind: address already in use`。在节点详情页把「接入端口」改成 8443 之类，并确认云安全组放行（ufw 关着也没用，安全组是前置的）。
 
-### 之后升级面板
-
-```bash
-cd /opt/sparrow/app/deploy && sudo ./update.sh
-```
-
-`update.sh` = `git pull --ff-only` → 迁移前 `pg_dump` 备份（失败即中断）→ `compose up -d --build` → 等面板健康 → 打印迁移摘要与回滚命令。
-
 <details>
-<summary>部署变体（外部反代 / IPv6 直连 / 忘记密码）</summary>
+<summary>升级面板 / 部署变体（外部反代 · IPv6 · 忘记密码）</summary>
 
 ```bash
+cd /opt/sparrow/app/deploy && sudo ./update.sh    # git pull → pg_dump 备份 → 重建 → 等健康 → 打印回滚命令
+
 sudo ./up.sh --no-caddy --domain panel.example.com     # 已有统一 Caddy/Nginx：只跑 DB + 面板（127.0.0.1:3000）
 sudo ./up.sh --no-caddy --site-url 'http://[240e::1]:8080' --bind '' --port 8080   # IPv6 / 无反代直连
 sudo ./reset-password.sh admin@example.com 'NewPass123'  # 忘了管理员密码（跑在容器里，不需要 Node）
@@ -107,7 +148,8 @@ sudo ./reset-password.sh admin@example.com 'NewPass123'  # 忘了管理员密码
 | 协议能力矩阵（vless / vmess / trojan / shadowsocks / hysteria2 / tuic） | ✅ |
 | REALITY（面板生成 x25519 密钥对，私钥加密落库，可轮换） | ✅ |
 | TLS（证书内联下发，未绑证书自动自签） | ✅ |
-| Agent：注册 / 心跳 / 配置 / 命令 / 自更新 / 内核自动安装 | ✅ |
+| 节点零配置 + 自动监控（30s 心跳 / 90s 掉线判定 / 远程运维命令） | ✅ |
+| MCP 运营端点（41 工具 / `spm_` 凭据 / 权限交集 / 审计 / 限流） | ✅ |
 | 内核启动失败如实上报（不再假在线） | ✅ |
 | 节点端口可改（解决同机 443 被面板占用） | ✅ |
 | **per-user 流量统计** | ❌ sing-box Clash API 无用户标签，**已用流量恒为 0** |
@@ -162,9 +204,10 @@ src/panel/            Next.js 全栈应用：页面 + /api/v1 + 定时任务
   lib/agent/          内核配置生成、协议能力矩阵、REALITY、签名
   lib/subscription/   订阅渲染（render.ts）与分流规则模板（rules.ts）
   lib/services/       业务逻辑（route 不得直连 DB，check:layers 强制）
+  lib/mcp/            MCP 工具层（41 个工具，只调 services）
 src/agent/            Go Agent：注册/心跳/配置/流量/命令/自更新/内核安装
 packages/contracts/   跨端契约：zod 类型与权限点
-deploy/               compose、Dockerfile 引用、bootstrap/up/update/reset-password、Caddy 模板
+deploy/               compose、bootstrap/up/update/reset-password、Caddy 模板
 docs/                 产品 / 架构 / 前端 / 部署文档
 ```
 
@@ -175,6 +218,7 @@ docs/                 产品 / 架构 / 前端 / 部署文档
 - 部署手册：[docs/deploy-ubuntu.md](docs/deploy-ubuntu.md) · 家庭 IPv6：[docs/deploy-ipv6-home.md](docs/deploy-ipv6-home.md)
 - 后端分层：[docs/architecture/backend-layers.md](docs/architecture/backend-layers.md)
 - Agent：[docs/architecture/agent-cli.md](docs/architecture/agent-cli.md)
+- MCP 运营端点：[docs/architecture/mcp-server.md](docs/architecture/mcp-server.md)
 - 接口与能力矩阵：[docs/architecture/api-design.md](docs/architecture/api-design.md)
 
 > 文档里的 `panel.example.com` 是占位符，替换成你的域名。

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" width="1000" height="420" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif">
+  <rect width="1000" height="420" rx="16" fill="#0d1117"/>
+
+  <!-- 本地 Agent -->
+  <rect x="40" y="130" width="210" height="160" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+  <text x="145" y="175" text-anchor="middle" font-size="19" font-weight="600" fill="#e6edf3">本地 Agent</text>
+  <text x="145" y="202" text-anchor="middle" font-size="13" fill="#8b949e">OpenCode / Claude Desktop</text>
+  <text x="145" y="240" text-anchor="middle" font-size="13" fill="#2ea06b">自然语言 → MCP 工具</text>
+  <text x="145" y="262" text-anchor="middle" font-size="12" fill="#8b949e">41 个运营工具</text>
+
+  <!-- Panel -->
+  <rect x="370" y="60" width="260" height="300" rx="14" fill="#161b22" stroke="#2ea06b" stroke-width="2"/>
+  <text x="500" y="108" text-anchor="middle" font-size="24" font-weight="700" fill="#e6edf3">Panel</text>
+  <text x="500" y="134" text-anchor="middle" font-size="13" fill="#8b949e">Next.js 16 · Drizzle · PostgreSQL</text>
+  <line x1="400" y1="152" x2="600" y2="152" stroke="#30363d" stroke-width="1"/>
+  <text x="500" y="182" text-anchor="middle" font-size="14" fill="#c9d1d9">用户端 9 页 · 管理端 13 页</text>
+  <text x="500" y="210" text-anchor="middle" font-size="14" fill="#c9d1d9">订阅渲染 clash / v2ray / sing-box</text>
+  <text x="500" y="238" text-anchor="middle" font-size="14" fill="#c9d1d9">配置渲染 · 证书 · REALITY 密钥</text>
+  <text x="500" y="266" text-anchor="middle" font-size="14" fill="#c9d1d9">定时任务 · 审计日志</text>
+  <rect x="420" y="292" width="160" height="34" rx="8" fill="#2ea06b" fill-opacity="0.15" stroke="#2ea06b" stroke-width="1"/>
+  <text x="500" y="314" text-anchor="middle" font-size="13" fill="#2ea06b" font-weight="600">MCP 端点 /api/v1/mcp</text>
+
+  <!-- Agent -->
+  <rect x="750" y="130" width="210" height="160" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+  <text x="855" y="175" text-anchor="middle" font-size="19" font-weight="600" fill="#e6edf3">Agent</text>
+  <text x="855" y="202" text-anchor="middle" font-size="13" fill="#8b949e">Go 1.24 · 每台节点一个</text>
+  <text x="855" y="240" text-anchor="middle" font-size="13" fill="#2ea06b">守护 sing-box / xray</text>
+  <text x="855" y="262" text-anchor="middle" font-size="12" fill="#8b949e">自更新 · 失败回滚</text>
+
+  <!-- 箭头：本地 Agent → Panel -->
+  <line x1="255" y1="210" x2="362" y2="210" stroke="#2ea06b" stroke-width="2"/>
+  <path d="M362 210 l-10 -5 v10 z" fill="#2ea06b"/>
+  <text x="310" y="198" text-anchor="middle" font-size="12" fill="#8b949e">Bearer spm_</text>
+
+  <!-- 箭头：Panel ↔ Agent -->
+  <line x1="636" y1="195" x2="742" y2="195" stroke="#8b949e" stroke-width="2"/>
+  <path d="M742 195 l-10 -5 v10 z" fill="#8b949e"/>
+  <line x1="744" y1="225" x2="638" y2="225" stroke="#8b949e" stroke-width="2"/>
+  <path d="M638 225 l10 -5 v10 z" fill="#8b949e"/>
+  <text x="690" y="183" text-anchor="middle" font-size="12" fill="#8b949e">HMAC 签名</text>
+  <text x="690" y="248" text-anchor="middle" font-size="12" fill="#8b949e">心跳 · 配置 · 命令</text>
+
+  <text x="500" y="395" text-anchor="middle" font-size="13" fill="#8b949e">面板挂掉不影响转发：内核是独立进程，Agent 掉线只影响管控</text>
+</svg>
