@@ -16,11 +16,11 @@
 
 ```bash
 # 1. 装环境（开 Docker IPv6）
-curl -fsSL https://raw.githubusercontent.com/define9/sparrow-proxy-panel/main/deploy/bootstrap.sh \
+curl -fsSL https://raw.githubusercontent.com/sparrow-proxy/sparrow-proxy-panel/main/deploy/bootstrap.sh \
   | sudo bash -s -- --ipv6 --swap
 
 # 2. 起服务（IPv6 直连，无反代）
-git clone https://github.com/define9/sparrow-proxy-panel.git /opt/sparrow/app
+git clone https://github.com/sparrow-proxy/sparrow-proxy-panel.git /opt/sparrow/app
 cd /opt/sparrow/app/deploy
 sudo ./up.sh --no-caddy \
   --site-url 'http://[240e::1]:8080' \
@@ -297,7 +297,7 @@ docker run --rm alpine sh -c "wget -qO- https://registry.npmjs.org >/dev/null &&
 
 ```bash
 # 检查容器能否访问 GitHub API
-docker compose exec panel wget -qO- https://api.github.com/repos/define9/sparrow-proxy-panel/releases | head -5
+docker compose exec panel wget -qO- https://api.github.com/repos/sparrow-proxy/sparrow-proxy-panel/releases | head -5
 ```
 
 不通的话：给面板配 `GITHUB_TOKEN` 提高限额，或让节点用 `--manifest` 指向自建 CDN。
@@ -338,6 +338,6 @@ cd /opt/sparrow/app && git pull && ./deploy/up.sh
 | `SITE_DOMAIN` | 内置 Caddy 的监听站点（`:80` = 纯 HTTP） | 无，必填 |
 | `MASTER_KEY` | 加密密钥，**不可更换** | 无，必填 |
 | `SETUP_TOKEN` | `/setup` 初始化令牌 | 自动生成 |
-| `AGENT_RELEASE_REPO` | Agent 发布仓库 | `define9/sparrow-proxy-panel` |
+| `AGENT_RELEASE_REPO` | Agent 发布仓库 | `sparrow-proxy/sparrow-proxy-panel` |
 | `AGENT_RELEASE_TTL` | GitHub 缓存秒数 | `600` |
 | `GITHUB_TOKEN` | 提高 GitHub 限额 | 空 |

@@ -17,7 +17,7 @@
 #   VERSION       版本号（默认 git describe；不带 v 前缀）
 #   CHANNEL       发布通道（默认 stable）
 #   TAG           Release tag（默认 agent/v$VERSION）
-#   GITHUB_REPO   owner/repo（默认 define9/sparrow-proxy-panel）
+#   GITHUB_REPO   owner/repo（默认 sparrow-proxy/sparrow-proxy-panel）
 #   BASE_URL      自定义源地址前缀（默认 GitHub Release 下载地址）
 #   SOURCE        github / custom-url（默认 github）
 #   KEY           ed25519 私钥文件；给了就签名 latest.json
@@ -60,7 +60,7 @@ VERSION=${VERSION:-$(git describe --tags --always --dirty 2>/dev/null | sed 's|^
 CHANNEL=${CHANNEL:-stable}
 OUT_DIR=${OUT_DIR:-dist/release}
 KEY=${KEY:-}
-REPO=${GITHUB_REPO:-define9/sparrow-proxy-panel}
+REPO=${GITHUB_REPO:-sparrow-proxy/sparrow-proxy-panel}
 TAG=${TAG:-agent/v$VERSION}
 SOURCE=${SOURCE:-github}
 

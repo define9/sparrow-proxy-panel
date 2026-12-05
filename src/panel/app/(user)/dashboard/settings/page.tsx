@@ -21,7 +21,7 @@ export default function SettingsPage() {
       />
 
       <Tabs defaultValue="profile" className="gap-4">
-        <TabsList className="max-w-full overflow-x-auto">
+        <TabsList className="no-scrollbar max-w-full overflow-x-auto">
           <TabsTrigger value="profile">
             <UserRound data-icon aria-hidden="true" />
             资料

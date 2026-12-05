@@ -262,7 +262,7 @@ export default function AdminOrdersPage() {
             setPage(1)
           }}
         >
-          <TabsList className="max-w-full overflow-x-auto">
+          <TabsList className="no-scrollbar max-w-full overflow-x-auto">
             {STATUS_TABS.map((tab) => (
               <TabsTrigger key={tab.value} value={tab.value} className="gap-1.5 px-2.5">
                 {tab.label}

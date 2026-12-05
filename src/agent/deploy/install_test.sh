@@ -44,7 +44,7 @@ new_format() {
   "version": "0.1.0",
   "channel": "stable",
   "source": "github",
-  "repo": "define9/sparrow-proxy-panel",
+  "repo": "sparrow-proxy/sparrow-proxy-panel",
   "tag": "agent/v0.1.0",
   "assets": {
     "linux-amd64": { "url": "https://github.com/o/r/releases/download/agent%2Fv0.1.0/sparrow-agent-linux-amd64", "sha256": "$SHA_A" },

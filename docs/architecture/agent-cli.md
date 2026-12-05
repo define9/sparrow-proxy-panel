@@ -275,7 +275,7 @@ sparrow-agent version
   "version": "0.1.0",
   "channel": "stable",
   "source": "github",            // github（代理到的 Release）/ none（没有可用的 agent/* Release）
-  "repo": "define9/sparrow-proxy-panel",
+  "repo": "sparrow-proxy/sparrow-proxy-panel",
   "tag": "agent/v0.1.0",
   "assets": { "linux-amd64": { "url": "https://github.com/…/sparrow-agent-linux-amd64",
                                "sha256": "<64hex>",
@@ -300,7 +300,7 @@ sparrow-agent version
 - `install.sh` 同时兼容两种清单：本接口的 `{ url, sha256 }` 对象，和旧 `latest.json` 的
   `assets[platform] = url` + `sha256[platform] = hex`；清单来源依次尝试
   `--manifest` → `/api/v1/public/agent/release` → `/agent/latest.json`
-- 相关环境变量：`AGENT_RELEASE_REPO`（默认 `define9/sparrow-proxy-panel`）、
+- 相关环境变量：`AGENT_RELEASE_REPO`（默认 `sparrow-proxy/sparrow-proxy-panel`）、
   `AGENT_RELEASE_TTL`（秒）、`GITHUB_TOKEN`（可选，仅用于提高 GitHub 限额）
 
 ### 9.2 版本号来源

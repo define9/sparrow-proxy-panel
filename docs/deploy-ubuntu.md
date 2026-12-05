@@ -28,7 +28,7 @@ ssh root@<服务器> 'bash -s -- --swap' < deploy/bootstrap.sh
 公开仓库可以直接 curl：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/define9/sparrow-proxy-panel/main/deploy/bootstrap.sh \
+curl -fsSL https://raw.githubusercontent.com/sparrow-proxy/sparrow-proxy-panel/main/deploy/bootstrap.sh \
   | sudo bash -s -- --swap
 ```
 
@@ -37,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/define9/sparrow-proxy-panel/main/de
 ## 2. 起服务（本地 compose）
 
 ```bash
-git clone git@github.com:define9/sparrow-proxy-panel.git /opt/sparrow/app
+git clone git@github.com:sparrow-proxy/sparrow-proxy-panel.git /opt/sparrow/app
 cd /opt/sparrow/app/deploy
 sudo ./up.sh --domain panel.example.com
 ```

@@ -9,7 +9,7 @@
 #   ssh root@<服务器> 'bash -s -- --swap' < deploy/bootstrap.sh
 #
 # 公开仓库也可以直接 curl：
-#   curl -fsSL https://raw.githubusercontent.com/define9/sparrow-proxy-panel/main/deploy/bootstrap.sh \
+#   curl -fsSL https://raw.githubusercontent.com/sparrow-proxy/sparrow-proxy-panel/main/deploy/bootstrap.sh \
 #     | sudo bash -s -- --swap
 #
 # 参数：
@@ -160,7 +160,7 @@ fi
 echo
 log "环境就绪。下一步（在服务器上）："
 cat <<'EOF'
-  git clone git@github.com:define9/sparrow-proxy-panel.git /opt/sparrow/app
+  git clone git@github.com:sparrow-proxy/sparrow-proxy-panel.git /opt/sparrow/app
   cd /opt/sparrow/app/deploy
   ./up.sh --domain panel.example.com
 

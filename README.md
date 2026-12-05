@@ -17,6 +17,86 @@
 
 技术栈：Next.js 16（App Router）· React 19 · TypeScript · Tailwind 4 · shadcn/ui · Drizzle ORM · PostgreSQL 17 · Go 1.24
 
+## 解决什么痛点：节点部署
+
+面板本身没什么稀奇 —— 难的是**节点**。传统做法每加一台机器都要重复一遍手工活，加到第 5 台就开始出错：
+
+| 节点上的活 | 传统做法 | Sparrow |
+|---|---|---|
+| 装内核 | 手抄 sing-box / xray 安装命令，版本各凭记忆 | `install.sh` 按平台自动装，sha256 校验 |
+| 写配置 | 手改 JSON，字段错了内核直接 FATAL | 面板渲染，只下发能力矩阵内的组合 |
+| 证书 / REALITY 密钥 | 生成、落盘、分发、过期轮换 | 面板生成，私钥加密落库，证书**内联进配置**，节点不落盘 |
+| 加用户 / 改端口 | 登机器改文件、重启 | 面板点一下，Agent 30s 内拉走生效 |
+| 判断「是不是真活着」 | `systemctl status` 显示 running 就以为在线 | 重启后 1.5s 探活，失败把**内核自己的报错**上报（`coreError`） |
+| 升级内核 / Agent | 逐台下载替换，失败了回不去 | Agent 自更新：sha256 + ed25519 验签 + 原子替换 + 失败回滚 |
+| 面板挂了 | 节点跟着废 | 内核是独立进程，Agent 掉线**不影响转发** |
+
+一句话：**节点侧零手工配置**。装 Agent 跑两条命令，之后节点的一切（配置、证书、端口、内核版本）都由面板推。
+
+## 最精简部署
+
+### 面板（1 台，2 分钟 + 构建 3~8 分钟）
+
+宿主机只需要 Docker —— 数据库、应用、HTTPS 全在容器里。
+
+```bash
+# ① 装环境（Docker + compose + git），可选 --swap / --firewall / --ipv6
+ssh root@<服务器> 'bash -s -- --swap' < deploy/bootstrap.sh
+
+# ② 拉代码 + 起服务（自动生成 .env 密钥、自动申请证书）
+git clone https://github.com/sparrow-proxy/sparrow-proxy-panel.git /opt/sparrow/app
+cd /opt/sparrow/app/deploy && sudo ./up.sh --domain panel.example.com
+```
+
+打开 `https://panel.example.com/setup`，用 `.env` 里的 `SETUP_TOKEN` 建管理员：
+
+```bash
+sudo grep SETUP_TOKEN /opt/sparrow/app/deploy/.env
+```
+
+> ⚠️ **备份 `/opt/sparrow/app/deploy/.env`**：里面的 `MASTER_KEY` 丢了，库里加密的节点私钥就解不开了。
+
+### 节点（N 台，每台 2 条命令）
+
+面板「节点管理 → 新建节点」→ 页头「安装 Agent」，弹窗里直接复制：
+
+```bash
+# ① 装 Agent + 内核（不需要令牌，重复跑等于升级）
+curl -fsSL https://panel.example.com/agent/install.sh | sudo sh -s -- --url https://panel.example.com --no-register --no-start
+
+# ② 注册到面板（一次性令牌，24h 内有效，用一次作废）
+sudo sparrow-agent register --url https://panel.example.com --token <令牌> && sudo systemctl restart sparrow-agent
+```
+
+装完就不用再登这台机器了。之后：
+
+- **改配置 / 端口 / 证书** → 面板点，Agent 约 30s 自愈
+- **升内核 / Agent** → 面板下发命令，或 Agent 自己更新
+- **看状态** → 节点详情页；内核起不来会直接显示内核的原话
+
+⚠️ **面板与节点同机时 443 一定被面板的 Caddy 占着**，内核会 `bind: address already in use`。在节点详情页把「接入端口」改成 8443 之类，并确认云安全组放行（ufw 关着也没用，安全组是前置的）。
+
+### 之后升级面板
+
+```bash
+cd /opt/sparrow/app/deploy && sudo ./update.sh
+```
+
+`update.sh` = `git pull --ff-only` → 迁移前 `pg_dump` 备份（失败即中断）→ `compose up -d --build` → 等面板健康 → 打印迁移摘要与回滚命令。
+
+<details>
+<summary>部署变体（外部反代 / IPv6 直连 / 忘记密码）</summary>
+
+```bash
+sudo ./up.sh --no-caddy --domain panel.example.com     # 已有统一 Caddy/Nginx：只跑 DB + 面板（127.0.0.1:3000）
+sudo ./up.sh --no-caddy --site-url 'http://[240e::1]:8080' --bind '' --port 8080   # IPv6 / 无反代直连
+sudo ./reset-password.sh admin@example.com 'NewPass123'  # 忘了管理员密码（跑在容器里，不需要 Node）
+```
+
+`up.sh --help` / `update.sh --help` 有完整参数。详细手册见 [docs/deploy-ubuntu.md](docs/deploy-ubuntu.md) 与 [docs/deploy-ipv6-home.md](docs/deploy-ipv6-home.md)。
+
+</details>
+
 ## 能力一览
 
 | 能力 | 状态 |
@@ -74,50 +154,6 @@ pnpm --filter panel check:layers  # 后端分层门禁：route 不得直连 DB
 pnpm --filter panel db:generate | db:migrate | db:seed | db:studio
 pnpm agent:build | agent:test     # 编译 Agent / Go 测试 + install.sh 自检
 ```
-
-## 生产部署
-
-宿主机只需要 Docker —— 数据库、应用、HTTPS 全在容器里。
-
-```bash
-# 1. 装环境（可选 --swap / --firewall / --ipv6）
-ssh root@<服务器> 'bash -s -- --swap' < deploy/bootstrap.sh
-
-# 2. 起服务（首次）
-git clone git@github.com:define9/sparrow-proxy-panel.git /opt/sparrow/app
-cd /opt/sparrow/app/deploy && sudo ./up.sh --domain panel.example.com
-
-# 3. 之后每次升级
-cd /opt/sparrow/app/deploy && sudo ./update.sh
-```
-
-`update.sh` = `git pull --ff-only` → 迁移前 `pg_dump` 备份（失败即中断）→ `compose up -d --build` → 等面板健康 → 打印迁移摘要与回滚命令。
-
-常见变体：
-
-```bash
-sudo ./up.sh --no-caddy --domain panel.example.com     # 已有统一 Caddy/Nginx：只跑 DB + 面板（127.0.0.1:3000）
-sudo ./up.sh --no-caddy --site-url 'http://[240e::1]:8080' --bind '' --port 8080   # IPv6 / 无反代直连
-sudo ./reset-password.sh admin@example.com 'NewPass123'  # 忘了管理员密码（跑在容器里，不需要 Node）
-```
-
-`up.sh --help` / `update.sh --help` 有完整参数。
-
-## 接入一个节点
-
-面板「节点管理 → 新建节点」后点页头「安装 Agent」，弹窗给两步命令（只有复制按钮）：
-
-```bash
-# ① 装 Agent 与内核（不需要令牌，随时可跑，重复跑等于升级）
-curl -fsSL https://panel.example.com/agent/install.sh | sudo sh -s -- --url https://panel.example.com --no-register --no-start
-
-# ② 注册到面板（一次性令牌，24 小时内有效，用一次作废）
-sudo sparrow-agent register --url https://panel.example.com --token <令牌> && sudo systemctl restart sparrow-agent
-```
-
-Agent 起来后：心跳（30s）→ 拉配置（5min，304 跳过）→ 校验 → 重启内核 → 1.5s 探活。内核起不来时，节点详情页会直接显示内核自己的报错（`coreError`）。
-
-⚠️ **面板与节点同机时 443 一定被面板的 Caddy 占着**，内核会 `bind: address already in use`。在节点详情页把「接入端口」改成 8443 之类，并确认云安全组放行（ufw 关着也没用，安全组是前置的）。改完约 30 秒自愈。
 
 ## 目录
 

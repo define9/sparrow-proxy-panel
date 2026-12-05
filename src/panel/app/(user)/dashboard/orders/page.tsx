@@ -219,7 +219,7 @@ export default function OrdersPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs value={status} onValueChange={(value) => setStatus(value as StatusFilter)}>
-          <TabsList className="max-w-full overflow-x-auto">
+          <TabsList className="no-scrollbar max-w-full overflow-x-auto">
             {STATUS_FILTERS.map((item) => (
               <TabsTrigger key={item.value} value={item.value}>
                 {item.label}

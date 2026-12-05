@@ -14,13 +14,13 @@ import { ApiError } from '@/lib/api/response'
  * 但能把节点侧的并发与 GitHub 的限流（未认证 60 次/小时/IP）隔开。
  *
  * 可配置项（环境变量，都不是「发布数据」）：
- *   AGENT_RELEASE_REPO   GitHub 仓库，默认 define9/sparrow-proxy-panel
+ *   AGENT_RELEASE_REPO   GitHub 仓库，默认 sparrow-proxy/sparrow-proxy-panel
  *   AGENT_RELEASE_TTL    缓存秒数，默认 600
  */
 
 export const AGENT_INSTALL_SCRIPT = '/agent/install.sh'
 
-const DEFAULT_REPO = 'define9/sparrow-proxy-panel'
+const DEFAULT_REPO = 'sparrow-proxy/sparrow-proxy-panel'
 const TAG_PREFIX = 'agent/'
 const DEFAULT_TTL_SECONDS = 600
 
