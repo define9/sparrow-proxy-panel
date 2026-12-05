@@ -30,8 +30,8 @@ GO_IMAGE="${GO_IMAGE:-golang:1.24-alpine}"
 log()  { printf '\033[32m→\033[0m %s\n' "$*"; }
 die()  { printf '\033[31m✗\033[0m %s\n' "$*" >&2; exit 1; }
 
-# 版本号：显式参数 > git describe > 0.0.0-dev
-VERSION="${1:-$(git -C "$ROOT" describe --tags --abbrev=0 2>/dev/null || echo v0.1.0)}"
+# 版本号：显式参数 > 最近的 agent/* tag > v0.1.0（只认 agent 前缀，避免 panel tag 误入）
+VERSION="${1:-$(git -C "$ROOT" describe --tags --match 'agent/*' --abbrev=0 2>/dev/null || echo v0.1.0)}"
 
 # 面板对外地址（manifest 里的下载链接要用绝对地址）
 SITE_URL="${NEXT_PUBLIC_SITE_URL:-$(grep -E '^NEXT_PUBLIC_SITE_URL=' .env 2>/dev/null | cut -d= -f2- || true)}"

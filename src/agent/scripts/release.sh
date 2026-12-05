@@ -56,7 +56,7 @@ for arg in "$@"; do
 	esac
 done
 
-VERSION=${VERSION:-$(git describe --tags --always --dirty 2>/dev/null | sed 's|^agent/||; s|^v||' || echo dev)}
+VERSION=${VERSION:-$(git describe --tags --match 'agent/*' --always --dirty 2>/dev/null | sed 's|^agent/||; s|^v||' || echo dev)}
 CHANNEL=${CHANNEL:-stable}
 OUT_DIR=${OUT_DIR:-dist/release}
 KEY=${KEY:-}
