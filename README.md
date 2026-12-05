@@ -17,74 +17,15 @@
 
 ## 两个亮点
 
-<table>
-<tr>
-<td width="50%" valign="top">
-
-### 1️⃣ 节点零配置，自动监控
-
-新节点上线只要**两条命令**，之后不用再登这台机器。
-
-```
-装 Agent → 注册 → 自动装内核 → 拉配置 → 起转发
-              ↓
-        30s 心跳上报（CPU/内存/流量/存活）
-              ↓
-     90s 无心跳 → 面板自动标离线、剔除订阅
-              ↓
-   改配置 → 下次心跳自动拉取 → 1.5s 探活
-              ↓
-   起不来？把内核原话报给面板（coreError）
-```
-
-| 节点上的活 | 传统做法 | Sparrow |
+| 亮点 | 传统做法 | Sparrow |
 |---|---|---|
-| 装内核 | 手抄安装命令 | `install.sh` 按平台自动装，sha256 校验 |
-| 写配置 | 手改 JSON，错了直接 FATAL | 面板渲染，只下发能力矩阵内的组合 |
-| 证书 / REALITY | 生成、落盘、分发、轮换 | 面板生成，私钥加密落库，证书内联进配置 |
-| 加用户 / 改端口 | 登机器改文件重启 | 面板点一下，下次心跳生效 |
-| 判断是否真活着 | `systemctl status` 显示 running | 重启后 1.5s 探活，失败上报内核报错 |
-| 升级内核 / Agent | 逐台下载替换 | 面板下发命令，验签 + 失败回滚 |
-
-</td>
-<td width="50%" valign="top">
-
-### 2️⃣ 用 Agent 运维（MCP）
-
-后台管理动作全部暴露成 **41 个 MCP 工具**，直接用自然语言让本地 Agent 干活：
+| **节点零配置** | 每台手装内核、手改 JSON、手发证书；`systemctl` 显示 running 就以为在线 | **两条命令**上线，之后不用再登机器：自动装内核、30s 心跳、90s 掉线判定、1.5s 探活、内核报错回传、远程升级 |
+| **MCP 运维** | 打开浏览器逐页点菜单 | 后台动作暴露成 **41 个 MCP 工具**，交给本地 Agent：`spm_` 凭据、权限交集、破坏性操作需 `confirm`、全量审计、120 次/分钟限流 |
 
 ```
-› "新增一张元旦 8 折优惠券，10 张，1 月 3 日到期"
-
-✓ coupon_create
-  { code: NEWYEAR2027, type: percent,
-    value: 20, quota: 10 }
+› "新增一张元旦 8 折优惠券，10 张"
+→ coupon_create { code: NEWYEAR2027, type: percent, value: 20, quota: 10 }
 ```
-
-覆盖：优惠券 · 商品 · 订单 · 订阅 · 节点 · 证书 · 用户 · 统计 · 日志
-
-**刻意保守的设计**
-
-| 关注点 | 处理 |
-|---|---|
-| 凭据 | 独立 `spm_` Token，只存 sha256，可吊销、可设过期 |
-| 权限 | Token scopes ∩ 角色权限点，建议只勾必要域 |
-| 破坏性操作 | 删除/退款必须显式 `confirm: true` |
-| 追溯 | 写操作全落审计，标记 `via: mcp` + Token 名 |
-| 限流 | 单 Token 120 次/分钟 |
-
-```bash
-export SPARROW_MCP_TOKEN=spm_xxx
-opencode mcp add sparrow-panel --global \
-  --url https://panel.example.com/api/v1/mcp \
-  --header 'Authorization: Bearer {env:SPARROW_MCP_TOKEN}'
-```
-
-不暴露：插件安装、支付密钥、权限维护、站点初始化、登录注册。
-
-</td>
-</tr>
-</table>
 
 ## 最精简部署
 
